@@ -98,10 +98,13 @@ and means **done** only. Utilities: `glass` (in-flow), `glass-chrome` (for
 `components/layout/PageHeader` (+ `Segmented`, `SegmentedNav`). Reduced motion
 and reduced transparency are honoured in CSS.
 
-**Desktop.** At ≥1024px a glass side rail replaces the floating tab bar. Today
-and Progress go two-column; every other page stays phone width. This
-**reverses `38ff3a7`** ("one phone-width layout") on purpose — the spec asks
-for the rail.
+**Desktop: there is none, on purpose.** Every screen size gets the phone
+layout: one `max-w-lg` column, centred, with the floating tab bar. The redesign
+briefly added a glass side rail and two-column Today/Progress at ≥1024px; the
+owner removed it the same day ("it should all just look like the mobile
+browser"), the second time that call has been made (`38ff3a7` was the first).
+Do not reintroduce `lg:` layout. The one `lg:hidden` left is the status-bar
+scrim, which exists for the iPhone notch.
 
 **Data.** Migration `0015` adds `workouts.accepted_suggestions` (JSONB): Apply
 on an overload suggestion stores it, and the session coach now gets the rep
@@ -643,7 +646,7 @@ are never GC'd (only cleared on that workout's finish/delete).
 **Tutorial** — `hooks/useTutorial.ts` + `components/tutorial/`. 13 declarative
 steps across dashboard → workouts → exercises → trends → programs →
 training-goals → profile. Pages opt in by tagging elements
-`data-tutorial="key"` (optionally `data-tutorial-ctx="desktop|mobile"`). It
+`data-tutorial="key"` (the first visible match wins; there is no desktop variant any more). It
 auto-starts 600 ms after mount unless the completion flag is set, navigates to
 `step.route`, then `requestAnimationFrame`-polls up to 3 s for the target.
 **If you rename or remove a `data-tutorial` attribute, the tour silently

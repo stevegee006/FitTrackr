@@ -149,7 +149,7 @@ export default function TodayPage() {
         )}
       </header>
 
-      <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-5 lg:space-y-0">
+      <div className="space-y-4">
         <div className="space-y-4">
           {/* 2 ── Up Next */}
           <UpNext opts={opts} sessionName={session?.name} sessionId={session?.workoutId} />

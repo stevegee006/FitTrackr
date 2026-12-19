@@ -109,7 +109,6 @@ export function Sheet({ open, onClose, title, description, children, footer, cla
         style={{ transform: drag ? `translateY(${drag}px)` : undefined }}
         className={cn(
           'ft-sheet-in glass relative flex max-h-[88vh] w-full max-w-lg flex-col rounded-t-[28px] rounded-b-none border-b-0 outline-none',
-          'lg:mb-6 lg:rounded-[28px] lg:border-b',
           className,
         )}
       >

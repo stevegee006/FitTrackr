@@ -25,13 +25,7 @@ interface Rect {
 const PAD = 8;
 
 function findTarget(targetKey: string): Element | null {
-  const isDesktop = window.innerWidth >= 1024;
-  const preferred = document.querySelector(
-    `[data-tutorial="${targetKey}"][data-tutorial-ctx="${isDesktop ? 'desktop' : 'mobile'}"]`,
-  );
-  if (preferred && (preferred as HTMLElement).offsetParent !== null) return preferred;
-
-  // Fallback: any visible element with this tutorial key
+  // The first visible element with this tutorial key
   const all = document.querySelectorAll(`[data-tutorial="${targetKey}"]`);
   for (const el of all) {
     if ((el as HTMLElement).offsetParent !== null) return el;

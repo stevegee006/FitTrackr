@@ -3,19 +3,15 @@
 import { useAuth } from '@/providers/AuthProvider';
 import { useRouter, usePathname } from 'next/navigation';
 import { useEffect } from 'react';
-import { TabBar, SideRail } from '@/components/layout/TabBar';
+import { TabBar } from '@/components/layout/TabBar';
 import { StartSheetProvider } from '@/components/start/StartSheet';
 import { FeedbackProvider } from '@/providers/FeedbackProvider';
-import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui/Spinner';
 import { TutorialOverlay } from '@/components/tutorial/TutorialOverlay';
 import { useTutorial } from '@/hooks/useTutorial';
 import { useHealthImport } from '@/hooks/useHealthImport';
 import { RestTimerProvider } from '@/providers/RestTimerProvider';
 import { SessionDock } from '@/components/workout/SessionDock';
-
-/** Routes that get two columns at >= 1024px. Everything else stays phone width. */
-const WIDE_ROUTES = ['/dashboard', '/progress'];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
@@ -76,26 +72,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           style={{ background: 'linear-gradient(to bottom, var(--scrim), transparent)' }}
         />
       </div>
-      {/* Phone width everywhere, except the pages laid out in two columns on
-          desktop (Today, Progress). Letting every page fill a monitor is what
-          stretched set rows into inputs a sentence wide — width is opt-in. */}
-      {/* The rail's width is reserved on a wrapper, and the column is centred
-          in what is left — centring a box that carries the padding itself put
-          the content off to the right on a wide monitor. */}
-      <div className="lg:pl-60">
-        <main
-          key={pathname.split('/')[1]}
-          className={cn(
-            'ft-page-in mx-auto w-full px-4 pt-safe-6 pb-36 lg:px-8 lg:pb-10',
-            WIDE_ROUTES.some((r) => pathname === r || pathname.startsWith(r + '/'))
-              ? 'max-w-lg lg:max-w-6xl'
-              : 'max-w-lg lg:max-w-[36rem]',
-          )}
-        >
-          {children}
-        </main>
-      </div>
-      <SideRail />
+      {/* ONE phone-width column at every screen size, by the owner's choice
+          (38ff3a7, and again after the redesign briefly added a desktop rail).
+          A desktop browser gets exactly what a phone gets, centred. */}
+      <main key={pathname.split('/')[1]} className="ft-page-in mx-auto w-full max-w-lg px-4 pt-safe-6 pb-36">
+        {children}
+      </main>
       <TabBar />
       <SessionDock />
       <TutorialOverlay {...tutorial} />
