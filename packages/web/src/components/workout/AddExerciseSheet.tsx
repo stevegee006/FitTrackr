@@ -10,6 +10,19 @@ import { ExerciseSearchForm } from '@/components/exercise/ExerciseSearchForm';
 import { MUSCLE_GROUP_COLORS, MUSCLE_GROUP_LABELS, WORKOUT_TYPE_LABELS } from '@fittrackr/shared';
 import type { Exercise, WorkoutType } from '@fittrackr/shared';
 
+/**
+ * The muscles a session type trains. Recent is filtered to these, so a Lower
+ * day does not open on Bench Press and Hammer Curls (Round 3, I). Types not
+ * listed (full body, cardio, custom) show everything.
+ */
+const TYPE_MUSCLES: Partial<Record<WorkoutType, string[]>> = {
+  PUSH: ['CHEST', 'SHOULDERS', 'TRICEPS'],
+  PULL: ['BACK', 'LATS', 'TRAPS', 'BICEPS', 'FOREARMS'],
+  UPPER: ['CHEST', 'SHOULDERS', 'TRICEPS', 'BACK', 'LATS', 'TRAPS', 'BICEPS', 'FOREARMS'],
+  LEGS: ['QUADS', 'HAMSTRINGS', 'GLUTES', 'ADDUCTORS', 'ABDUCTORS', 'CALVES'],
+  LOWER: ['QUADS', 'HAMSTRINGS', 'GLUTES', 'ADDUCTORS', 'ABDUCTORS', 'CALVES'],
+};
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -44,7 +57,14 @@ export function AddExerciseSheet({ open, onClose, onSelect, workoutType, exclude
   const skip = new Set(excludeIds);
   const suggested = (data?.data.suggested ?? []).filter((e) => !skip.has(e.id));
   const suggestedIds = new Set(suggested.map((e) => e.id));
-  const recent = (data?.data.recent ?? []).filter((e) => !skip.has(e.id) && !suggestedIds.has(e.id));
+  const muscles = workoutType ? TYPE_MUSCLES[workoutType] : undefined;
+  const recent = (data?.data.recent ?? []).filter(
+    (e) =>
+      !skip.has(e.id) &&
+      !suggestedIds.has(e.id) &&
+      // Core work fits any day; everything else has to match the session.
+      (!muscles || muscles.includes(e.primaryMuscle) || e.primaryMuscle === 'CORE' || e.primaryMuscle === 'OBLIQUES'),
+  );
 
   const close = () => {
     setCreating(false);
@@ -85,7 +105,8 @@ export function AddExerciseSheet({ open, onClose, onSelect, workoutType, exclude
       onClose={close}
       title={creating ? 'New exercise' : 'Add exercise'}
       onBack={creating ? () => setCreating(false) : undefined}
-      detents={['full']}
+      detents={['half', 'full']}
+      initial={creating ? 'full' : undefined}
     >
       {pending ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-500 dark:text-gray-400">

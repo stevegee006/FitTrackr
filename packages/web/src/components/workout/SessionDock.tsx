@@ -108,15 +108,17 @@ export function SessionDock() {
             aria-label="Expand rest timer"
             className="flex min-w-0 flex-1 items-center gap-3 text-left"
           >
-            <svg width="44" height="44" viewBox="0 0 44 44" className="shrink-0 -rotate-90" aria-hidden>
-              <circle cx="22" cy="22" r={R} fill="none" strokeWidth="4" className="stroke-gray-300 dark:stroke-white/10" />
-              <circle
-                cx="22" cy="22" r={R} fill="none" strokeWidth="4" strokeLinecap="round"
-                stroke={done ? 'var(--done)' : '#8c90f7'}
-                strokeDasharray={C}
-                strokeDashoffset={C * (1 - progress)}
-                style={{ transition: 'stroke-dashoffset 250ms linear' }}
-              />
+            <svg width="44" height="44" viewBox="0 0 44 44" className="shrink-0" aria-hidden>
+              <g transform="rotate(-90 22 22)">
+                <circle cx="22" cy="22" r={R} fill="none" strokeWidth="4" stroke="currentColor" className="text-gray-300 dark:text-white/10" />
+                <circle
+                  cx="22" cy="22" r={R} fill="none" strokeWidth="4" strokeLinecap="round"
+                  stroke={done ? 'var(--done)' : '#8c90f7'}
+                  strokeDasharray={C}
+                  strokeDashoffset={C * (1 - progress)}
+                  style={{ transition: 'stroke-dashoffset 250ms linear' }}
+                />
+              </g>
             </svg>
             <span className="min-w-0">
               <span className="block text-2xl font-extrabold leading-none tabular-nums">{done ? 'Go' : label}</span>
@@ -193,7 +195,7 @@ function DockFrame({ children }: { children: React.ReactNode }) {
   return (
     <div
       className="ft-chrome pointer-events-none fixed inset-x-0 px-3"
-      style={{ transform: 'translateZ(0)', bottom: 'var(--dock-bottom)', zIndex: 'var(--z-chrome)' }}
+      style={{ transform: 'translateZ(0)', bottom: 'var(--rest-bottom, var(--dock-bottom))', zIndex: 'var(--z-chrome)' }}
     >
       <div className="pointer-events-auto mx-auto max-w-lg">{children}</div>
     </div>

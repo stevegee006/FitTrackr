@@ -216,7 +216,7 @@ function HistorySheet({ open, onClose, entries, isImperial }: { open: boolean; o
   };
 
   return (
-    <Sheet open={open} onClose={onClose} title="History" detents={['half', 'full']}>
+    <Sheet open={open} onClose={onClose} title="History" detents={['fit', 'full']}>
       {rows.length === 0 ? (
         <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">Nothing logged yet.</p>
       ) : (

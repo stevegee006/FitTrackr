@@ -2,13 +2,18 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type Detent = 'peek' | 'half' | 'full';
+/**
+ * `fit` — as tall as the content, capped at 62% (Round 3, G.1). The default.
+ * `peek` 38%, `half` 62%, `full` 92%.
+ */
+export type Detent = 'fit' | 'peek' | 'half' | 'full';
 
-/** Share of the viewport height each detent occupies. */
-const DETENT_VH: Record<Detent, number> = { peek: 38, half: 62, full: 94 };
+/** Share of the viewport height each fixed detent occupies. */
+const DETENT_VH: Record<Exclude<Detent, 'fit'>, number> = { peek: 38, half: 62, full: 92 };
+const FIT_MAX_VH = 62;
 
 interface SheetProps {
   open: boolean;
@@ -17,17 +22,21 @@ interface SheetProps {
   /** Shown under the title, muted. */
   description?: ReactNode;
   children: ReactNode;
-  /** Footer pinned below the scrolling body — the sheet's actions. */
+  /** Footer pinned below the scrolling body — the sheet's actions, in the thumb zone. */
   footer?: ReactNode;
   className?: string;
+  /** Class for the scrolling body (e.g. `flex flex-col justify-end` for bottom-anchored results). */
+  bodyClassName?: string;
   /** Accessible name when there is no visible title. */
   ariaLabel?: string;
   /**
-   * Fixed heights the sheet snaps between. Omit for a sheet that fits its
-   * content (menus, confirms) — it can still be dragged down to close.
+   * Heights the sheet snaps between. Omitted → `['fit']`: sized to content.
+   * A sheet NEVER opens at `full` (G.1): `['full']` behaves as
+   * `['half', 'full']`, and it expands when dragged up, when its list is
+   * scrolled, or when a field in it is focused.
    */
   detents?: Detent[];
-  /** Starting detent; defaults to the first in `detents`. */
+  /** Starting detent; defaults to the first. `full` opens at the one below. A later change moves the sheet. */
   initial?: Detent;
   /** A pushed step: shows a back chevron in the header that calls this. */
   onBack?: () => void;
@@ -60,14 +69,18 @@ const FOCUSABLE =
 /**
  * The one modal surface in the app: a glass sheet that rises from the bottom.
  *
- * Replaces centred modals, inline panels and native confirm(). One pattern
- * everywhere means one set of behaviours to get right:
- *
- * - Escape closes; tapping the scrim closes;
- * - the handle drags: up to the next detent, down to the lower one or closed;
+ * - Escape, the × and tapping the scrim close it;
+ * - the whole header drags (G.3): up to the next detent, down to the lower one
+ *   or closed. On touch the body drags too, once its list is scrolled to the
+ *   top — scroll first, then keep pulling to dismiss (the iOS hand-off);
+ * - past 30% of its height, or a flick faster than 0.5 px/ms, it closes;
  * - focus moves in on open, is trapped while open, and returns on close;
  * - the page behind does not scroll, recedes slightly, and the floating bars
  *   slide away (see `sheetOpened`).
+ *
+ * The drag uses the `translate` property, not `transform`: the entry
+ * animation owns `transform`, and an animated property beats an inline one,
+ * which is why the Round 2 sheet never visibly followed the finger.
  *
  * Rendered through a portal at <body> so nothing in the page tree — a
  * transformed card, an overflow clip, a stacking context — can sit above it.
@@ -81,18 +94,32 @@ export function Sheet({
   children,
   footer,
   className,
+  bodyClassName,
   ariaLabel,
-  detents,
+  detents: detentsProp,
   initial,
   onBack,
 }: SheetProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<Element | null>(null);
   const [drag, setDrag] = useState(0);
-  const dragStart = useRef<number | null>(null);
+  const dragRef = useRef(0);
+  const [dragging, setDragging] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const [detent, setDetent] = useState<Detent | null>(initial ?? detents?.[0] ?? null);
+
+  const detents: Detent[] =
+    !detentsProp || detentsProp.length === 0
+      ? ['fit']
+      : detentsProp.length === 1 && detentsProp[0] === 'full'
+        ? ['half', 'full']
+        : detentsProp;
+  const opening = (): Detent => {
+    const d = initial && detents.includes(initial) ? initial : detents[0];
+    return d === 'full' ? (detents.find((x) => x !== 'full') ?? 'half') : d;
+  };
+  const [detent, setDetent] = useState<Detent>(opening);
 
   useEffect(() => setMounted(true), []);
 
@@ -136,9 +163,10 @@ export function Sheet({
     requestAnimationFrame(() => {
       const panel = panelRef.current;
       if (!panel) return;
-      const first = panel.querySelector<HTMLElement>(
-        'input:not([type=hidden]), select, textarea, button:not([data-sheet-handle]), [href], [tabindex]:not([tabindex="-1"])',
-      );
+      // Focus the first CONTROL, not a text field: focusing a search would
+      // raise the keyboard and expand the sheet before the user asked.
+      const first = panel.querySelector<HTMLElement>('[data-autofocus]')
+        ?? panel.querySelector<HTMLElement>('[data-sheet-body] button, [data-sheet-body] [href], [data-sheet-footer] button');
       (first ?? panel).focus({ preventScroll: true });
     });
     return () => {
@@ -152,59 +180,176 @@ export function Sheet({
 
   useEffect(() => {
     if (!open) {
+      dragRef.current = 0;
       setDrag(0);
-      setDetent(initial ?? detents?.[0] ?? null);
+      setDragging(false);
+      setDetent(opening());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  // A new `initial` moves the sheet there — how a peek sheet expands itself
-  // to full ("More measurements") without a second sheet.
+  // A CHANGED `initial` moves the sheet there — how a peek sheet expands
+  // itself to full ("More measurements") without a second sheet.
+  const prevInitial = useRef(initial);
   useEffect(() => {
-    if (initial) setDetent(initial);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (initial && initial !== prevInitial.current) setDetent(initial);
+    prevInitial.current = initial;
   }, [initial]);
+
+  // The host swapped detent sets (a pushed step, e.g. Start sheet → preview):
+  // if the current one is no longer allowed, move to the new opening detent.
+  const detentKey = detents.join();
+  useEffect(() => {
+    if (!detents.includes(detent)) setDetent(opening());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detentKey]);
 
   const stepDetent = useCallback(
     (dir: 1 | -1) => {
-      if (!detents || !detent) return false;
       const i = detents.indexOf(detent) + dir;
       if (i < 0 || i >= detents.length) return false;
       setDetent(detents[i]);
       return true;
     },
-    [detents, detent],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [detents.join(), detent],
   );
+  const stepRef = useRef(stepDetent);
+  stepRef.current = stepDetent;
+  const canGrow = detents.indexOf(detent) < detents.length - 1;
+  const canGrowRef = useRef(canGrow);
+  canGrowRef.current = canGrow;
+
+  const setD = (v: number) => {
+    dragRef.current = v;
+    setDrag(v);
+  };
+
+  /** Let go: close, change detent, or spring back. `v` in px/ms, + is down. */
+  const release = useCallback((dy: number, v: number) => {
+    setDragging(false);
+    setD(0);
+    const h = panelRef.current?.offsetHeight || 400;
+    if (dy > 0) {
+      const lower = stepRef.current;
+      if (dy > h * 0.3 || v > 0.5) {
+        // A long pull or a flick from a raised detent drops one level first,
+        // unless it was pulled most of the way out.
+        if (dy < h * 0.6 && v < 1.2 && lower(-1)) return;
+        closeRef.current();
+        return;
+      }
+      if (dy > 60) lower(-1);
+    } else if (dy < -40 || v < -0.5) {
+      stepRef.current(1);
+    }
+  }, []);
+
+  // ── Header: pointer drag (mouse and touch). Claims after 6px so the back
+  // and close buttons still get their clicks.
+  const hdr = useRef<{ y: number; t: number; lastY: number; lastT: number; v: number; claimed: boolean; id: number } | null>(null);
+  const onHeaderDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    hdr.current = { y: e.clientY, t: performance.now(), lastY: e.clientY, lastT: performance.now(), v: 0, claimed: false, id: e.pointerId };
+  };
+  const onHeaderMove = (e: React.PointerEvent) => {
+    const s = hdr.current;
+    if (!s) return;
+    const dy = e.clientY - s.y;
+    if (!s.claimed) {
+      if (Math.abs(dy) < 6) return;
+      s.claimed = true;
+      setDragging(true);
+      try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* gone */ }
+    }
+    const now = performance.now();
+    s.v = (e.clientY - s.lastY) / Math.max(1, now - s.lastT);
+    s.lastY = e.clientY;
+    s.lastT = now;
+    // Down follows the finger; up rubber-bands (a third of the distance).
+    setD(dy >= 0 ? dy : dy / 3);
+  };
+  const onHeaderUp = () => {
+    const s = hdr.current;
+    hdr.current = null;
+    if (!s?.claimed) return;
+    release(dragRef.current, s.v);
+  };
+
+  // ── Body: touch only, native listeners (touchmove must be non-passive to
+  // stop the scroll once the sheet has the gesture).
+  useEffect(() => {
+    if (!open || !mounted) return;
+    const body = bodyRef.current;
+    if (!body) return;
+    let st: { x: number; y: number; lastY: number; lastT: number; v: number; base: number; claimed: boolean; skip: boolean } | null = null;
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) { st = null; return; }
+      const t = e.touches[0];
+      const skip = !!(e.target as HTMLElement).closest('input[type=range], [data-no-sheet-drag], [data-swipe-row] [data-swipe-track]');
+      st = { x: t.clientX, y: t.clientY, lastY: t.clientY, lastT: performance.now(), v: 0, base: 0, claimed: false, skip };
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!st || st.skip) return;
+      const t = e.touches[0];
+      const now = performance.now();
+      const stepY = t.clientY - st.lastY;
+      st.v = stepY / Math.max(1, now - st.lastT);
+      st.lastY = t.clientY;
+      st.lastT = now;
+      if (!st.claimed) {
+        const dy = t.clientY - st.y;
+        const dx = t.clientX - st.x;
+        // Pulling down with the list at its top: the sheet takes over.
+        if (body.scrollTop <= 0 && stepY > 0 && dy > 6 && Math.abs(dy) > Math.abs(dx) && e.cancelable) {
+          st.claimed = true;
+          st.base = t.clientY;
+          setDragging(true);
+        } else {
+          return;
+        }
+      }
+      if (e.cancelable) e.preventDefault();
+      setD(Math.max(0, t.clientY - st.base));
+    };
+    const onEnd = () => {
+      const s = st;
+      st = null;
+      if (!s?.claimed) return;
+      release(dragRef.current, s.v);
+    };
+    // Scrolling the list grows the sheet to its next detent, as iOS does.
+    const onScroll = () => {
+      if (body.scrollTop > 24 && canGrowRef.current) stepRef.current(1);
+    };
+    // Focusing a field (search) grows it too — the keyboard needs the room.
+    const onFocus = (e: FocusEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea') && detents.includes('full')) {
+        setDetent('full');
+      }
+    };
+    body.addEventListener('touchstart', onStart, { passive: true });
+    body.addEventListener('touchmove', onMove, { passive: false });
+    body.addEventListener('touchend', onEnd);
+    body.addEventListener('touchcancel', onEnd);
+    body.addEventListener('scroll', onScroll, { passive: true });
+    const panel = panelRef.current;
+    panel?.addEventListener('focusin', onFocus);
+    return () => {
+      body.removeEventListener('touchstart', onStart);
+      body.removeEventListener('touchmove', onMove);
+      body.removeEventListener('touchend', onEnd);
+      body.removeEventListener('touchcancel', onEnd);
+      body.removeEventListener('scroll', onScroll);
+      panel?.removeEventListener('focusin', onFocus);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, mounted, release, detents.join()]);
 
   if (!open || !mounted) return null;
 
-  const onPointerDown = (e: React.PointerEvent) => {
-    dragStart.current = e.clientY;
-    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
-  };
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (dragStart.current == null) return;
-    // Down follows the finger; up rubber-bands (a third of the distance).
-    const dy = e.clientY - dragStart.current;
-    setDrag(dy >= 0 ? dy : dy / 3);
-  };
-  const onPointerUp = () => {
-    if (dragStart.current == null) return;
-    dragStart.current = null;
-    const dy = drag;
-    setDrag(0);
-    if (dy < -40) {
-      stepDetent(1);
-    } else if (dy > 80) {
-      if (!stepDetent(-1)) closeRef.current();
-    } else if (Math.abs(dy) < 4) {
-      // A tap on the handle cycles up, then closes from the top — the
-      // keyboard and switch-access equivalent of the drag.
-      if (!stepDetent(1) && !detents) closeRef.current();
-    }
-  };
-
-  const height = detent ? `${DETENT_VH[detent]}dvh` : undefined;
+  const fixedVh = detent === 'fit' ? null : DETENT_VH[detent];
 
   return createPortal(
     // React bubbles events through portals along the COMPONENT tree, so a
@@ -223,35 +368,47 @@ export function Sheet({
       <div
         ref={panelRef}
         data-sheet-panel
+        data-detent={detent}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         aria-label={title ? undefined : ariaLabel}
         tabIndex={-1}
         style={{
-          transform: drag ? `translateY(${drag}px)` : undefined,
-          height,
-          transition: dragStart.current == null ? 'height 240ms var(--ease-out-soft), transform 200ms var(--ease-out-soft)' : 'none',
+          translate: drag ? `0 ${drag}px` : undefined,
+          height: fixedVh ? `${fixedVh}dvh` : undefined,
+          maxHeight: fixedVh ? undefined : `${FIT_MAX_VH}dvh`,
+          transition: dragging ? 'none' : 'height 240ms var(--ease-out-soft), translate 220ms var(--ease-out-soft)',
         }}
         className={cn(
-          'ft-sheet-in glass-sheet relative flex max-h-[94dvh] w-full max-w-lg flex-col rounded-t-[28px] rounded-b-none border-b-0 outline-none',
+          'ft-sheet-in glass-sheet ft-sheet-chrome relative flex w-full max-w-lg flex-col rounded-t-[28px] rounded-b-none border-b-0 outline-none',
           className,
         )}
       >
-        <button
-          type="button"
-          data-sheet-handle
-          aria-label={detents && detent !== detents[detents.length - 1] ? 'Drag to resize, or tap to expand' : 'Drag down to close'}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          className="mx-auto mt-2.5 mb-1 flex h-5 w-16 shrink-0 touch-none items-center justify-center"
+        {/* The header is the drag zone: handle + title row, 56px at least. */}
+        <div
+          data-sheet-header
+          onPointerDown={onHeaderDown}
+          onPointerMove={onHeaderMove}
+          onPointerUp={onHeaderUp}
+          onPointerCancel={onHeaderUp}
+          className="shrink-0 touch-none select-none"
+          style={{ minHeight: 56 }}
         >
-          <span className="h-1.5 w-10 rounded-full bg-gray-400/50" />
-        </button>
-        {(title || description || onBack) && (
-          <div className="flex shrink-0 items-start gap-2 px-5 pb-2 pt-1">
+          <button
+            type="button"
+            data-sheet-handle
+            tabIndex={-1}
+            aria-label={canGrow ? 'Expand' : 'Close'}
+            onClick={() => {
+              // A tap on the handle grows the sheet, or closes it from the top.
+              if (!stepDetent(1)) closeRef.current();
+            }}
+            className="mx-auto mt-2 flex h-5 w-16 items-center justify-center"
+          >
+            <span className="h-1.5 w-10 rounded-full bg-gray-400/50" />
+          </button>
+          <div className="flex items-start gap-2 px-5 pb-2">
             {onBack && (
               <button
                 type="button"
@@ -270,11 +427,28 @@ export function Sheet({
               )}
               {description && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{description}</p>}
             </div>
+            <button
+              type="button"
+              onClick={() => closeRef.current()}
+              aria-label="Close"
+              className="-mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/5 text-gray-500 hover:bg-black/10 dark:bg-white/10 dark:text-gray-300 dark:hover:bg-white/15"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-        )}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4">{children}</div>
+        </div>
+        <div
+          ref={bodyRef}
+          data-sheet-body
+          className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4', bodyClassName)}
+        >
+          {children}
+        </div>
         {footer && (
-          <div className="shrink-0 border-t border-black/5 px-5 pt-3 pb-[calc(16px+env(safe-area-inset-bottom,0px))] dark:border-white/10">
+          <div
+            data-sheet-footer
+            className="shrink-0 border-t border-black/5 px-5 pt-3 pb-[calc(16px+env(safe-area-inset-bottom,0px))] dark:border-white/10"
+          >
             {footer}
           </div>
         )}

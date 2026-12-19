@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { aiChatCompletion } from '../../services/ai-provider.service.js';
+import { pickRelatedLift, type LiftCandidate } from '../../services/related-lift.js';
 
 interface WorkoutSetSummary {
   setNumber: number;
@@ -147,8 +148,47 @@ export default async function exercisePreferenceRoutes(fastify: FastifyInstance)
       const { excludeWorkoutId } = req.query as any;
       const userId = req.user.sub;
 
+      const { performed, before } = req.query as { performed?: string; before?: string };
+
       const where: Record<string, any> = { userId, sets: { some: { exerciseId, isWarmup: false } } };
       if (excludeWorkoutId) where.id = { not: excludeWorkoutId };
+
+      // ?performed=1 — the starting load for a new session (Round 3, I.1).
+      // The preview and the workout it creates used to read two different
+      // sources (this endpoint, and /last-set ordered by row creation), and a
+      // Bulgarian split squat previewed at 50 lb started at 65 from September.
+      // Both now ask this: the most recent session ON OR BEFORE `before`
+      // that was actually done — finished, or with this exercise ticked —
+      // and only the ticked sets of it. A planned future session, or one
+      // still open with nothing ticked, is a plan, not history.
+      if (performed === '1') {
+        if (before && /^\d{4}-\d{2}-\d{2}$/.test(before)) where.logDate = { lte: new Date(before + 'T00:00:00Z') };
+        const recent = await fastify.prisma.workout.findMany({
+          where,
+          orderBy: [{ logDate: 'desc' }, { createdAt: 'desc' }],
+          take: 12,
+          select: {
+            logDate: true,
+            completedAt: true,
+            sets: {
+              where: { exerciseId, isWarmup: false },
+              orderBy: { setNumber: 'asc' },
+              select: {
+                setNumber: true, reps: true, weightKg: true, rpe: true,
+                durationSec: true, distanceM: true, isCompleted: true,
+              },
+            },
+          },
+        });
+        for (const w of recent) {
+          const ticked = w.sets.filter((s) => s.isCompleted);
+          if (ticked.length > 0) return { data: { logDate: w.logDate, sets: ticked } };
+          // Finished with nothing ticked: a session logged before ticking
+          // existed (or by someone who never ticks). Generous, as elsewhere.
+          if (w.completedAt != null && w.sets.length > 0) return { data: { logDate: w.logDate, sets: w.sets } };
+        }
+        return { data: null };
+      }
 
       const workout = await fastify.prisma.workout.findFirst({
         where,
@@ -168,6 +208,69 @@ export default async function exercisePreferenceRoutes(fastify: FastifyInstance)
 
       if (!workout || workout.sets.length === 0) return { data: null };
       return { data: { logDate: workout.logDate, sets: workout.sets } };
+    },
+  });
+
+  // GET /exercises/:exerciseId/suggested-load
+  // A starting weight for a lift with no history, borrowed from the closest
+  // lift that has some — RDL or trap bar for a first conventional deadlift
+  // (Round 3, I.2). null when nothing is close enough; the client then says
+  // "Set a starting weight" rather than guessing.
+  fastify.get('/exercises/:exerciseId/suggested-load', {
+    preHandler: [fastify.authenticate],
+    handler: async (req) => {
+      const { exerciseId } = req.params as { exerciseId: string };
+      const userId = req.user.sub;
+
+      const target = await fastify.prisma.exercise.findFirst({
+        where: { id: exerciseId, OR: [{ createdByUserId: userId }, { createdByUserId: null }] },
+        select: { id: true, name: true, primaryMuscle: true, equipment: true },
+      });
+      if (!target) return { data: null };
+
+      // Every loaded working set in the last year, newest first; the first
+      // workout seen per exercise is its most recent, and its heaviest set is
+      // the top set. Bounded so a long history stays cheap.
+      const since = new Date(Date.now() - 365 * 86_400_000);
+      const sets = await fastify.prisma.workoutSet.findMany({
+        where: {
+          isWarmup: false,
+          weightKg: { gt: 0 },
+          exerciseId: { not: exerciseId },
+          workout: { userId, logDate: { gte: since, lte: new Date() } },
+          // Performed: ticked, or in a finished session.
+          OR: [{ isCompleted: true }, { workout: { completedAt: { not: null } } }],
+        },
+        orderBy: [{ workout: { logDate: 'desc' } }, { setNumber: 'asc' }],
+        take: 3000,
+        select: {
+          exerciseId: true, workoutId: true, weightKg: true, reps: true,
+          workout: { select: { logDate: true } },
+          exercise: { select: { id: true, name: true, primaryMuscle: true, equipment: true } },
+        },
+      });
+
+      const byExercise = new Map<string, LiftCandidate & { workoutId: string }>();
+      for (const s of sets) {
+        const seen = byExercise.get(s.exerciseId);
+        if (!seen) {
+          byExercise.set(s.exerciseId, {
+            id: s.exercise.id,
+            name: s.exercise.name,
+            primaryMuscle: s.exercise.primaryMuscle,
+            equipment: s.exercise.equipment,
+            weightKg: s.weightKg ?? 0,
+            reps: s.reps,
+            logDate: s.workout.logDate.toISOString().slice(0, 10),
+            workoutId: s.workoutId,
+          });
+        } else if (seen.workoutId === s.workoutId && (s.weightKg ?? 0) > seen.weightKg) {
+          seen.weightKg = s.weightKg ?? 0;
+          seen.reps = s.reps;
+        }
+      }
+
+      return { data: pickRelatedLift(target, [...byExercise.values()]) };
     },
   });
 
@@ -191,6 +294,7 @@ export default async function exercisePreferenceRoutes(fastify: FastifyInstance)
         select: {
           id: true,
           logDate: true,
+          exerciseNotes: true,
           sets: {
             where: { exerciseId },
             orderBy: { setNumber: 'asc' },
@@ -205,7 +309,13 @@ export default async function exercisePreferenceRoutes(fastify: FastifyInstance)
         },
       });
 
-      return { data: (workouts as WorkoutWithSets[]).map((w) => ({ date: w.logDate, sets: w.sets })) };
+      // The program cue that was in effect for each session (Round 3, H.2).
+      return {
+        data: workouts.map((w) => {
+          const cue = (w.exerciseNotes as Record<string, unknown> | null)?.[exerciseId];
+          return { date: w.logDate, sets: w.sets, cue: typeof cue === 'string' ? cue : null };
+        }),
+      };
     },
   });
 

@@ -1,7 +1,7 @@
 # HANDOFF — FitTrackr
 
-_Last updated: 2026-12-19 — **UX Round 2** on `ux/round-2`: see "Round 2"
-below and #155–#159. Before that, 2026-12-18 (through the Liquid Glass redesign, `39ce994` →
+_Last updated: 2026-12-19 — **UX Round 3** on `ux/round-3`: see "Round 3"
+below and #160. Round 2 (merged, PR #3): "Round 2" and #155–#159. Before that, 2026-12-18 (through the Liquid Glass redesign, `39ce994` →
 `0035da5`). **The whole web app was reorganised and restyled** from
 `FITTRACKR_UX_REDESIGN.md` (seven phases, all shipped): five tabs (Today · Plan ·
 Start · Progress · Me), a glass design system, a logger with no blocking
@@ -66,6 +66,66 @@ breaking something._
 > There is still no frontend test runner, and this batch is a fresh argument
 > for one: the tutorial dead-ending, the orphaned pages, and the cramped rings
 > were all found by a human looking at a screen.
+
+## Round 3 (2026-12-19) — sheets that fit the hand, program notes in the workout
+
+Spec `FITTRACKR_UX_ROUND3.md` (deck slides 23–24), branch `ux/round-3`.
+
+- **Sheet sizing** (`components/ui/Sheet`). New default detent `fit`: as tall
+  as the content, capped at 62dvh. `half` 62, `full` 92 (was 94). **No sheet
+  opens at full**: `detents={['full']}` behaves as `['half','full']` and an
+  `initial="full"` opens at the detent below. A sheet grows when its list is
+  scrolled, when a field in it is focused, or when dragged up. Use
+  `['fit','full']` for "short until it needs more" (History, Swap, calendar
+  day). Menus, confirms and pickers pass no detents.
+- **Swipe down from anywhere** (#160). The whole header (handle + title, 56px
+  min) drags; on touch the body drags once its list is at the top. Closes past
+  30% of the height or on a flick > 0.5 px/ms; a pull from a raised detent
+  drops one level first. Every sheet has a visible ×. Sheet chrome is
+  `user-select: none` (`.ft-sheet-chrome`); inputs and `.select-text` keep
+  selection. Mark anything in a sheet that drags vertically on its own with
+  `data-no-sheet-drag`.
+- **Thumb zone.** Search fields sit at the bottom of search sheets
+  (`ExerciseSearchForm`, `searchAtBottom` default on) with results stacking up;
+  Swap shows 4–6 alternatives (same muscle, same equipment first) before you
+  type (`alternativesFor`). Rest: ring in the middle, every control in the
+  footer. Menus: `components/ui/MenuRow` (52px rows, 16px text) inside a
+  `data-menu` list, which moves the destructive row to the TOP above a divider.
+  The workout ••• is also in the focus dock and on a long-press of the title.
+- **Resting keeps the dock.** The rest bar stacks above a 52px workout dock
+  (`--rest-bottom`, `--focus-dock-h`, set by CSS `:has([data-focus-dock])`).
+- **Undo window and volume.** `GET /workouts/volume?exclude=id,id` drops
+  workouts still inside their Undo window; `excludePending()` from
+  `lib/use-delete-workout` appends them, so a deleted session stops counting
+  in the muscle bars at once.
+- **Program days before the program existed are blank**, on Plan and Today:
+  `programFirstDay(p)` = the chosen start date, else the creation date.
+- **Program notes carry into the workout** (Phase H, migration `0018`). The
+  cue stays in `workouts.exercise_notes` (exerciseId → cue) — which was
+  **never written before**: create/update ignored the field, so every program
+  cue was silently dropped. New `exercise_plan` JSONB (exerciseId →
+  `{ repMin, repMax, rpe, name }`, `name` being the program's spelling so
+  "Save to program" can find it) and `session_note` (the week note). The
+  logger shows the cue with a "Plan" tag (`components/workout/PlanCue`; edit,
+  Save, Save to program → `setExerciseFields` with `dayOfWeek`, current week
+  to the end, with Undo), the plan's range and RPE on the rep chip (editing it
+  writes the workout's plan, not the global preference), and the week note as
+  a banner (`SessionNoteBanner`, one line after the first ticked set). Swap or
+  remove clears the cue. Summary and History show the cue in effect.
+- **One starting load** (`fetchStartingLoad` in `lib/workout-draft`): the top
+  working set of the last PERFORMED session, used by both the preview and the
+  created sets (they used to disagree: 50 lb vs 65 lb). No history → 90% of
+  the closest related lift (`api/src/services/related-lift.ts`,
+  `GET /exercises/:id/suggested-load`), labelled "Suggested from …", else
+  "Set a starting weight".
+- **Workout preview** (G.4): rows read-only until Edit; muscles most-worked
+  first, capped at 3 (+N), and "N/T this week" only where the session adds
+  2+ sets to a muscle under target; Start and "Not today" pinned at the bottom.
+- Smaller: full type names on day cells ("Upper", not "Uppe"), the week row
+  scrolls to the current week with faded edges, Highlights align with the
+  column (`scroll-padding`), the coach card shows the window it read
+  ("Nov 20 – Dec 19"), Add exercise's Recent is filtered to the session's
+  muscles.
 
 ## Round 2 (2026-12-19) — smooth flow, real glass
 
@@ -2261,6 +2321,14 @@ is exactly why it is written down here.
     `PATCH /programs/:id { programData }` puts it back. A reverse
     `replaceExercise` (Y → X) would also rename any Y that was already in the
     plan. `replaceExercise` now clears the old exercise's cue.
+
+160. **An animated property beats an inline one — the Round 2 sheet never
+    moved under the finger.** `.ft-sheet-in` animates `transform` with fill
+    `both`, so the inline `transform: translateY(drag)` set while dragging was
+    overridden for the life of the sheet: the handle "worked" only on
+    release. Drag offsets now use the separate `translate` property and the
+    entry animation uses fill `backwards`. Same rule as #156: never fight an
+    animation for `transform`; use `translate` / `scale` / `rotate`.
 
 ## Recent work log (2026-08-26 → 2026-09-09)
 

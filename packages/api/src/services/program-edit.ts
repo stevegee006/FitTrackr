@@ -37,7 +37,10 @@ export type ProgramEdit =
       sets?: number;
       reps?: string;
       rpe?: number;
+      /** An empty string removes the cue. */
       notes?: string;
+      /** Only this training day (1 = Mon); omitted = every day it is on. */
+      dayOfWeek?: number;
       weeks?: number[];
     }
   | { op: 'removeExercise'; name: string; weeks?: number[] }
@@ -126,6 +129,7 @@ export function applyProgramEdits(programData: any, edits: ProgramEdit[]): Progr
         for (const week of next.weeks) {
           if (!inScope(edit.weeks, Number(week?.weekNumber))) continue;
           for (const day of week?.days ?? []) {
+            if (edit.dayOfWeek != null && Number(day?.dayOfWeek) !== Number(edit.dayOfWeek)) continue;
             for (const ex of day?.exercises ?? []) {
               if (normaliseName(ex?.name) !== name) continue;
               if (edit.sets !== undefined) ex.sets = Math.max(1, Math.trunc(edit.sets));
@@ -133,7 +137,12 @@ export function applyProgramEdits(programData: any, edits: ProgramEdit[]): Progr
               // Same ceiling the expander enforces, so an edit cannot route
               // around the rule that a program never sits at RPE 10.
               if (edit.rpe !== undefined) ex.rpe = Math.max(1, Math.min(10, edit.rpe));
-              if (edit.notes !== undefined) ex.notes = edit.notes;
+              // A cue cleared in the logger is a cue removed, not an empty
+              // string the program view would render as a blank line.
+              if (edit.notes !== undefined) {
+                if (edit.notes.trim()) ex.notes = edit.notes.trim();
+                else delete ex.notes;
+              }
               matched++;
             }
           }

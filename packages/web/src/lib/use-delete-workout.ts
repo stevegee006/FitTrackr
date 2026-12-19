@@ -46,6 +46,15 @@ function ensureSubscribed(qc: QueryClient) {
   });
 }
 
+/**
+ * Append the pending deletes to a volume URL, so a workout inside its Undo
+ * window stops counting toward the muscle bars at once (Round 3, I).
+ */
+export function excludePending(url: string): string {
+  if (pending.size === 0) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}exclude=${[...pending].join(',')}`;
+}
+
 export interface DeletableWorkout {
   id: string;
   name?: string | null;
@@ -62,6 +71,7 @@ export function useDeleteWorkout() {
       pending.add(w.id);
       for (const k of LIST_KEYS) qc.setQueriesData({ queryKey: [k] }, strip);
       qc.removeQueries({ queryKey: ['workout', w.id], exact: true });
+      void qc.invalidateQueries({ queryKey: ['workout-volume'] });
 
       undoable({
         message: `${w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]} deleted`,
@@ -80,7 +90,7 @@ export function useDeleteWorkout() {
         },
         onUndo: () => {
           pending.delete(w.id);
-          for (const k of LIST_KEYS) void qc.invalidateQueries({ queryKey: [k] });
+          for (const k of [...LIST_KEYS, 'workout-volume']) void qc.invalidateQueries({ queryKey: [k] });
         },
       });
     },

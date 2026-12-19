@@ -2,6 +2,13 @@ import { z } from 'zod';
 
 export const workoutTypeValues = ['PUSH', 'PULL', 'LEGS', 'UPPER', 'LOWER', 'FULL_BODY', 'CARDIO', 'CUSTOM'] as const;
 
+export const exercisePlanEntrySchema = z.object({
+  repMin: z.number().int().min(0).max(200).nullish(),
+  repMax: z.number().int().min(0).max(200).nullish(),
+  rpe: z.number().min(1).max(10).nullish(),
+  name: z.string().max(255).nullish(),
+});
+
 export const createWorkoutSchema = z.object({
   logDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   workoutType: z.enum(workoutTypeValues),
@@ -16,6 +23,17 @@ export const createWorkoutSchema = z.object({
     .refine((v) => !v || Object.keys(v).length <= 50, {
       message: 'Too many exercise notes',
     }),
+  /**
+   * What the program prescribed per exercise for this session (Round 3, H.1):
+   * rep range, target RPE and the program's own name for the exercise. The
+   * cue goes in `exerciseNotes`.
+   */
+  exercisePlan: z.record(z.string().uuid(), exercisePlanEntrySchema).nullish()
+    .refine((v) => !v || Object.keys(v).length <= 50, {
+      message: 'Too many exercise plans',
+    }),
+  /** The program week's note, shown as a banner in the logger. */
+  sessionNote: z.string().max(2000).nullish(),
   // Capped at 24h. A corrupt client clock once wrote ~29.8 million minutes.
   durationMin: z.number().int().positive().max(1440).nullish(),
   // Set when the session comes from a program day, so program adherence and

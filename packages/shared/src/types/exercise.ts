@@ -88,6 +88,15 @@ export interface Workout {
    * on the global exercise preference.
    */
   exerciseNotes?: Record<string, string> | null;
+  /**
+   * What the program prescribed for each exercise in THIS session, keyed by
+   * exercise id (Round 3, H.1). The rep range overrides the exercise's global
+   * preference for this workout only; the RPE is the logger's prefill target.
+   * The cue is `exerciseNotes`. Null on workouts not started from a program.
+   */
+  exercisePlan?: Record<string, ExercisePlanEntry> | null;
+  /** The program week's note, shown as a banner at the top of the logger. */
+  sessionNote?: string | null;
   exerciseOrder: string[];
   programId?: string | null;
   programWeek?: number | null;
@@ -95,6 +104,15 @@ export interface Workout {
   sets?: WorkoutSet[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** One exercise's prescription in a workout started from a program day. */
+export interface ExercisePlanEntry {
+  repMin?: number | null;
+  repMax?: number | null;
+  rpe?: number | null;
+  /** The program's own name for it, so an edited cue can be saved back. */
+  name?: string | null;
 }
 
 export interface WorkoutTemplate {

@@ -21,12 +21,16 @@ import { markCelebrate } from '@/components/workout/CelebrationBurst';
 import { ExerciseSearchForm } from '@/components/exercise/ExerciseSearchForm';
 import { AddExerciseSheet } from '@/components/workout/AddExerciseSheet';
 import { ProgressiveOverloadPanel } from '@/components/workout/ProgressiveOverloadPanel';
+import { PlanCue } from '@/components/workout/PlanCue';
+import { SessionNoteBanner } from '@/components/workout/SessionNoteBanner';
+import { useProgramEdit } from '@/lib/use-program-edit';
 import { WORKOUT_TYPE_LABELS, MUSCLE_GROUP_COLORS } from '@fittrackr/shared';
-import type { Workout, WorkoutSet, Exercise } from '@fittrackr/shared';
+import type { Workout, WorkoutSet, Exercise, ExercisePlanEntry, Program } from '@fittrackr/shared';
 import { useAuth } from '@/providers/AuthProvider';
 import { useFeedback } from '@/providers/FeedbackProvider';
 import { useDeleteWorkout } from '@/lib/use-delete-workout';
 import { SwipeRow } from '@/components/ui/SwipeRow';
+import { MenuRow } from '@/components/ui/MenuRow';
 import { SwipeHint } from '@/components/workout/SwipeHint';
 import { parseDateLocal, formatDuration } from '@/lib/utils';
 import { ChevronLeft, ChevronDown, ChevronRight, Plus, Trash2, Timer, Sparkles, Check, Flame, Pause, Play, Flag, Link2, Unlink2, ArrowUp, ArrowDown,  BarChart3, StickyNote, Ruler, Repeat, MoreHorizontal, Clock, Type } from 'lucide-react';
@@ -36,21 +40,6 @@ import Link from 'next/link';
 
 
 /** One row in a ••• sheet. */
-function MenuRow({ icon, label, onClick, destructive }: {
-  icon: React.ReactNode; label: string; onClick: () => void; destructive?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[15px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/[0.06] ${destructive ? 'text-rose-600 dark:text-alert' : ''}`}
-    >
-      <span className={destructive ? '' : 'text-gray-500 dark:text-gray-400'}>{icon}</span>
-      {label}
-    </button>
-  );
-}
-
 // ─── Superset badge colours (cycles through a palette) ────────────────────────
 
 const SUPERSET_COLORS = [
@@ -142,6 +131,7 @@ export default function WorkoutDetailPage() {
   /** Which exercise's ••• sheet is open. */
   const [exerciseMenuId, setExerciseMenuId] = useState<string | null>(null);
   const [showWorkoutMenu, setShowWorkoutMenu] = useState(false);
+  const titlePress = useRef<number | undefined>(undefined);
   const [showRename, setShowRename] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   /** Unchecked working sets found at Finish; non-null opens the check sheet. */
@@ -265,6 +255,9 @@ export default function WorkoutDetailPage() {
 
       let weightKg: number | null = null;
       let reps: number | null = null;
+      // The program's target RPE for this session, when it came from one
+      // (Round 3, H.2). A felt RPE from the previous set is not copied.
+      const rpe: number | null = workout?.exercisePlan?.[exerciseId]?.rpe ?? null;
 
       if (existingSets.length > 0) {
         const last = existingSets[existingSets.length - 1];
@@ -282,7 +275,7 @@ export default function WorkoutDetailPage() {
 
       return apiFetch(`/workouts/${id}/sets`, {
         method: 'POST',
-        body: JSON.stringify({ exerciseId, setNumber: existingSets.length + 1, reps, weightKg, isWarmup: false }),
+        body: JSON.stringify({ exerciseId, setNumber: existingSets.length + 1, reps, weightKg, rpe, isWarmup: false }),
       });
     },
     onSuccess: () => {
@@ -632,6 +625,54 @@ export default function WorkoutDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['exercise-prefs'] });
     },
   });
+
+  // ── The program's plan for this session (Round 3, H) ──────────────────────
+  // A workout started from a program day carries each exercise's rep range,
+  // target RPE and cue. They belong to THIS workout: editing the range here
+  // changes the workout's plan, never the exercise's global preference.
+  const savePlanRangeMutation = useMutation({
+    mutationFn: ({ exerciseId, repMin, repMax }: { exerciseId: string; repMin: number | null; repMax: number | null }) => {
+      const plan = { ...(workout?.exercisePlan ?? {}) } as Record<string, ExercisePlanEntry>;
+      plan[exerciseId] = { ...plan[exerciseId], repMin, repMax };
+      return apiFetch(`/workouts/${id}`, { method: 'PATCH', body: JSON.stringify({ exercisePlan: plan }) });
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['workout', id] }),
+  });
+
+  const programEdit = useProgramEdit();
+  /**
+   * Save an edited cue to this workout and, if asked, to the program for the
+   * remaining weeks of this training day (H.3). The workout write comes first:
+   * a failed program write must not lose the edit the athlete just made.
+   */
+  const saveCue = async (exerciseId: string, text: string, toProgram: boolean) => {
+    const notes = { ...(workout?.exerciseNotes ?? {}) } as Record<string, string>;
+    if (text) notes[exerciseId] = text.slice(0, 1000);
+    else delete notes[exerciseId];
+    await apiFetch(`/workouts/${id}`, { method: 'PATCH', body: JSON.stringify({ exerciseNotes: notes }) });
+    await queryClient.invalidateQueries({ queryKey: ['workout', id] });
+    if (!toProgram) return;
+
+    const planName = workout?.exercisePlan?.[exerciseId]?.name;
+    if (!workout?.programId || !planName) return;
+    const list = await apiFetch<{ data: Program[] }>('/programs');
+    const program = list.data.find((p) => p.id === workout.programId);
+    if (!program) throw new Error('That program no longer exists.');
+    const from = workout.programWeek ?? 1;
+    const weeks = Array.from({ length: Math.max(0, program.durationWeeks - from + 1) }, (_, i) => from + i);
+    const res = await programEdit(
+      program,
+      [{
+        op: 'setExerciseFields',
+        name: planName,
+        notes: text,
+        ...(workout.programDay != null ? { dayOfWeek: workout.programDay } : {}),
+        ...(weeks.length ? { weeks } : {}),
+      }],
+      weeks.length > 1 ? `Cue saved to weeks ${from}–${from + weeks.length - 1}` : 'Cue saved to the program',
+    );
+    if (!res) throw new Error('Saved to this workout, but not to the program.');
+  };
 
   const createSupersetMutation = useMutation({
     mutationFn: (exerciseIds: string[]) =>
@@ -1158,6 +1199,14 @@ export default function WorkoutDetailPage() {
     // Set when this session came from a program day. Distinct from the
     // exercise's own note, which is global and the athlete's.
     const programNote = workout?.exerciseNotes?.[exerciseId];
+    // What the program prescribed for this exercise in this session (Round 3,
+    // H.2). Its rep range overrides the exercise's own preference for this
+    // workout only; the chip says which one it is showing.
+    const plan = workout?.exercisePlan?.[exerciseId];
+    const planHasRange = plan != null && (plan.repMin != null || plan.repMax != null);
+    const range = planHasRange
+      ? { min: plan!.repMin ?? plan!.repMax ?? null, max: plan!.repMax ?? plan!.repMin ?? null }
+      : { min: pref?.repRangeMin ?? pref?.repRangeMax ?? null, max: pref?.repRangeMax ?? pref?.repRangeMin ?? null };
     const isEditingRange = editingRepRange.get(exerciseId) ?? false;
     /**
      * Whether a rep-range chip means anything here.
@@ -1169,8 +1218,8 @@ export default function WorkoutDetailPage() {
      */
     const showRepRange =
       !cardioExercises.has(exerciseId)
-      && (pref?.repRangeMin != null || pref?.repRangeMax != null)
-      && !((pref?.repRangeMin ?? 0) === 0 && (pref?.repRangeMax ?? 0) === 0);
+      && (range.min != null || range.max != null)
+      && !((range.min ?? 0) === 0 && (range.max ?? 0) === 0);
     const groupId = exerciseToGroup.get(exerciseId);
     const isLinking = linkingExerciseId === exerciseId;
     const otherExerciseIds = exerciseOrder.filter(e => e !== exerciseId);
@@ -1185,8 +1234,8 @@ export default function WorkoutDetailPage() {
       setRepRangeEdits(prev => ({
         ...prev,
         [exerciseId]: {
-          min: pref?.repRangeMin != null ? String(pref.repRangeMin) : '',
-          max: pref?.repRangeMax != null ? String(pref.repRangeMax) : '',
+          min: range.min != null ? String(range.min) : '',
+          max: range.max != null ? String(range.max) : '',
         },
       }));
       setEditingRepRange(prev => new Map(prev).set(exerciseId, true));
@@ -1198,11 +1247,12 @@ export default function WorkoutDetailPage() {
 
     const saveRepRange = () => {
       const edits = repRangeEdits[exerciseId];
-      saveRepRangeMutation.mutate({
-        exerciseId,
-        repRangeMin: edits?.min ? parseInt(edits.min, 10) : null,
-        repRangeMax: edits?.max ? parseInt(edits.max, 10) : null,
-      });
+      const repMin = edits?.min ? parseInt(edits.min, 10) : null;
+      const repMax = edits?.max ? parseInt(edits.max, 10) : null;
+      // A program session's range is this workout's; anything else is the
+      // exercise's standing preference, as before.
+      if (planHasRange) savePlanRangeMutation.mutate({ exerciseId, repMin, repMax });
+      else saveRepRangeMutation.mutate({ exerciseId, repRangeMin: repMin, repRangeMax: repMax });
       cancelRepRangeEdit();
     };
 
@@ -1252,6 +1302,18 @@ export default function WorkoutDetailPage() {
             )}
           </div>
 
+          {/* The program's cue for this exercise (Round 3, H.2): under the
+              name, tagged "Plan", two lines until tapped. Session-scoped — it
+              is what the plan said for today, not the athlete's own note,
+              which still shows (amber) below the header. */}
+          {!collapsed && programNote && (
+            <PlanCue
+              cue={programNote}
+              canSaveToProgram={!!workout?.programId && !!plan?.name}
+              onSave={(text, toProgram) => saveCue(exerciseId, text, toProgram)}
+            />
+          )}
+
           {!collapsed && (
             <div className="flex items-center gap-2 flex-wrap mt-1.5">
               {/* Rep range display / edit */}
@@ -1283,8 +1345,10 @@ export default function WorkoutDetailPage() {
                 </div>
               ) : showRepRange ? (
                 <button type="button" onClick={e => { e.stopPropagation(); enterRepRangeEdit(); }}
+                  aria-label={planHasRange ? `Plan: ${range.min}–${range.max} reps${plan?.rpe != null ? ` at RPE ${plan.rpe}` : ''}. Edit for this workout` : undefined}
                   className="text-xs bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
-                  {pref?.repRangeMin}–{pref?.repRangeMax} reps
+                  {range.min === range.max ? range.min : `${range.min}–${range.max}`} reps
+                  {planHasRange && plan?.rpe != null && ` · RPE ${plan.rpe}`}
                 </button>
               ) : (
                 <button type="button" onClick={e => { e.stopPropagation(); enterRepRangeEdit(); }} className="text-xs text-gray-400 hover:text-indigo-500">
@@ -1336,7 +1400,7 @@ export default function WorkoutDetailPage() {
               </button>
 
               <Sheet open={exerciseMenuId === exerciseId} onClose={() => setExerciseMenuId(null)} title={exerciseName}>
-                <div className="space-y-1 pb-2" onClick={e => e.stopPropagation()}>
+                <div data-menu className="pb-2" onClick={e => e.stopPropagation()}>
                   <MenuRow
                     icon={<Timer className="h-4 w-4" />}
                     label={isCardio ? 'Switch to strength (weight × reps)' : 'Switch to cardio (time & distance)'}
@@ -1410,14 +1474,6 @@ export default function WorkoutDetailPage() {
             </div>
           )}
 
-          {/* The program's own coaching note for this exercise, if the session
-              came from one. Read-only and session-scoped — it is what the plan
-              said to do today, not a note the athlete wrote. */}
-          {programNote && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 italic mt-1.5 pl-1">
-              {programNote}
-            </p>
-          )}
 
           {/* Swap (Round 2, B.2): a half sheet, with Cancel, instead of an
               inline panel that pushed the sets down. */}
@@ -1438,6 +1494,7 @@ export default function WorkoutDetailPage() {
               <div className="flex items-center gap-2 py-3 text-sm text-gray-500"><Spinner /> Switching…</div>
             ) : (
               <ExerciseSearchForm
+                alternativesFor={{ exerciseId, primaryMuscle: sets[0]?.exercise?.primaryMuscle, equipment: sets[0]?.exercise?.equipment }}
                 placeholder="Swap to…"
                 onSelect={(ex) => switchExerciseMutation.mutate({
                   fromExerciseId: exerciseId,
@@ -1576,11 +1633,11 @@ export default function WorkoutDetailPage() {
               onClose={() => setShowAiPanel(null)}
               title={exerciseName}
               description={
-                pref?.repRangeMin != null && pref?.repRangeMax != null
-                  ? `History · ${pref.repRangeMin}–${pref.repRangeMax} reps target`
+                range.min != null && range.max != null
+                  ? `History · ${range.min}–${range.max} reps target${planHasRange ? ' (plan)' : ''}`
                   : 'History'
               }
-              detents={['half', 'full']}
+              detents={['fit', 'full']}
             >
               <ProgressiveOverloadPanel
                 bare
@@ -1588,8 +1645,9 @@ export default function WorkoutDetailPage() {
                 exerciseName={exerciseName}
                 workoutId={id}
                 units={units}
-                repRangeMin={prefsQuery.data?.[exerciseId]?.repRangeMin}
-                repRangeMax={prefsQuery.data?.[exerciseId]?.repRangeMax}
+                repRangeMin={range.min}
+                repRangeMax={range.max}
+                planCue={programNote ?? null}
                 onClose={() => setShowAiPanel(null)}
               />
             </Sheet>
@@ -1637,7 +1695,19 @@ export default function WorkoutDetailPage() {
             <ChevronLeft className="h-5 w-5" />
           </button>
           <div className="min-w-0 flex-1">
-            <h1 className="line-clamp-2 text-2xl font-extrabold leading-tight tracking-tight">
+            {/* Long-press the title for the workout menu (Round 3, G.2) —
+                the ••• top-right is the hardest reach on a phone. */}
+            <h1
+              className="line-clamp-2 select-none text-2xl font-extrabold leading-tight tracking-tight"
+              style={{ WebkitTouchCallout: 'none' }}
+              onContextMenu={(e) => { e.preventDefault(); setShowWorkoutMenu(true); }}
+              onPointerDown={() => {
+                titlePress.current = window.setTimeout(() => { navigator.vibrate?.(10); setShowWorkoutMenu(true); }, 500);
+              }}
+              onPointerUp={() => window.clearTimeout(titlePress.current)}
+              onPointerLeave={() => window.clearTimeout(titlePress.current)}
+              onPointerCancel={() => window.clearTimeout(titlePress.current)}
+            >
               {workout.name ?? WORKOUT_TYPE_LABELS[workout.workoutType]}
             </h1>
             <p className="truncate text-sm text-gray-500 dark:text-gray-400">
@@ -1681,7 +1751,7 @@ export default function WorkoutDetailPage() {
         </div>
 
         <Sheet open={showWorkoutMenu} onClose={() => setShowWorkoutMenu(false)} title="Workout">
-          <div className="space-y-1 pb-2">
+          <div data-menu className="pb-2">
             <MenuRow icon={<Type className="h-4 w-4" />} label="Rename"
               onClick={() => { setShowWorkoutMenu(false); setRenameDraft(workout.name ?? ''); setShowRename(true); }} />
             <MenuRow icon={<Clock className="h-4 w-4" />} label="Edit duration"
@@ -1752,6 +1822,17 @@ export default function WorkoutDetailPage() {
               Reopen
             </button>
           </div>
+        )}
+
+        {/* The program week's note (Round 3, H.2): full until the first set
+            is ticked, then one line. */}
+        {workout.sessionNote && (
+          <SessionNoteBanner
+            workoutId={id}
+            note={workout.sessionNote}
+            programWeek={workout.programWeek}
+            collapsed={(workout.sets ?? []).some((x) => x.isCompleted)}
+          />
         )}
 
         {/* The exercise is removed from the cache optimistically, so a failure
@@ -1929,12 +2010,20 @@ export default function WorkoutDetailPage() {
             session — the Start button in the header is the one action then. A
             session on another day was never "started" here and is marked done
             directly. */}
-        {!isFinished && !restActivity && (workoutStarted || !isTodaySession) && createPortal(
+        {!isFinished && (workoutStarted || !isTodaySession) && createPortal(
           <div
             className="ft-chrome pointer-events-none fixed inset-x-0 px-3"
             style={{ bottom: 'var(--dock-bottom)', transform: 'translateZ(0)', zIndex: 'var(--z-chrome)' }}
           >
-            <div className="glass-chrome pointer-events-auto mx-auto flex max-w-lg items-center gap-2 rounded-full p-1.5" style={{ height: 'var(--dock-h)' }}>
+            <div data-focus-dock className="glass-chrome pointer-events-auto mx-auto flex max-w-lg items-center gap-1 rounded-full p-1.5" style={{ height: 'var(--focus-dock-h, var(--dock-h))' }}>
+              <button
+                type="button"
+                onClick={() => setShowWorkoutMenu(true)}
+                aria-label="Workout options"
+                className="flex aspect-square h-full items-center justify-center rounded-full text-gray-600 hover:bg-black/5 dark:text-gray-300 dark:hover:bg-white/10"
+              >
+                <MoreHorizontal className="h-5 w-5" />
+              </button>
               <button
                 type="button"
                 onClick={() => setShowExerciseSearch(true)}

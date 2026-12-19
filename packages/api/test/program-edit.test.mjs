@@ -124,6 +124,36 @@ const program = () => ({
   eq('zero sets floored to 1', data.weeks[0].days[0].exercises[0].sets, 1);
 }
 
+// "Save to program" from the logger (Round 3, H.3): the edited cue goes to the
+// remaining weeks, on that training day only.
+{
+  const { data, applied } = applyProgramEdits(program(), [
+    { op: 'setExerciseFields', name: 'cable chest fly', notes: '  Squeeze at the midline  ', dayOfWeek: 3, weeks: [2, 3] },
+  ]);
+  eq('cue: one match per remaining week, that day only', applied[0].matched, 2);
+  eq('cue: written to week 2 day 3, trimmed', data.weeks[1].days[1].exercises[0].notes, 'Squeeze at the midline');
+  eq('cue: written to week 3 day 3', data.weeks[2].days[1].exercises[0].notes, 'Squeeze at the midline');
+  eq('cue: earlier week untouched', data.weeks[0].days[1].exercises[0].notes, undefined);
+  eq('cue: same exercise on another day untouched', data.weeks[1].days[0].exercises[1].notes, undefined);
+  eq('cue: other fields untouched', data.weeks[1].days[1].exercises[0].sets, 2);
+}
+{
+  const withCue = program();
+  for (const w of withCue.weeks) w.days[1].exercises[0].notes = 'Old cue';
+  const { data, applied } = applyProgramEdits(withCue, [
+    { op: 'setExerciseFields', name: 'Cable Chest Fly', notes: '   ', dayOfWeek: 3 },
+  ]);
+  eq('cleared cue: matched every week', applied[0].matched, 3);
+  eq('cleared cue: removed, not left as a blank string', 'notes' in data.weeks[0].days[1].exercises[0], false);
+}
+{
+  const { applied } = applyProgramEdits(program(), [
+    { op: 'setExerciseFields', name: 'Barbell Bench Press', notes: 'x', dayOfWeek: 3 },
+  ]);
+  eq('day with no such exercise matches nothing', applied[0].matched, 0);
+  eq('and says so', typeof applied[0].warning, 'string');
+}
+
 // ─── removeExercise ───────────────────────────────────────────────────────────
 {
   const { data, applied } = applyProgramEdits(program(), [

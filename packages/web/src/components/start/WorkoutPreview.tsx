@@ -13,14 +13,9 @@ import { useFeedback } from '@/providers/FeedbackProvider';
 import { displayWeight, weightUnit } from '@/lib/units';
 import { addDays, parseDateLocal, todayString } from '@/lib/utils';
 import { startedWorkoutUrl } from '@/lib/start-workout';
-import { createFromDraft, draftKey, targetLoad, type Draft, type DraftExercise } from '@/lib/workout-draft';
+import { createFromDraft, draftKey, fetchStartingLoad, startingLoadKey, startingWeight, type Draft, type DraftExercise } from '@/lib/workout-draft';
 import { MUSCLE_GROUP_LABELS, WORKOUT_TYPE_COLORS, WORKOUT_TYPE_LABELS, equipmentLabel } from '@fittrackr/shared';
-import type { Exercise, MuscleGroup, TrainingGoal, WorkoutSet } from '@fittrackr/shared';
-
-interface LastSession {
-  logDate: string;
-  sets: Array<Pick<WorkoutSet, 'weightKg' | 'reps' | 'isWarmup'>>;
-}
+import type { Exercise, MuscleGroup, TrainingGoal } from '@fittrackr/shared';
 
 function shortDate(iso: string) {
   return parseDateLocal(iso.slice(0, 10)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -43,6 +38,10 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
   const [otherDate, setOtherDate] = useState(addDays(todayString(), 1));
   const [swapKey, setSwapKey] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  // Round 3, G.4: rows are read-only until Edit — the −/+, ↑↓, Swap and ×
+  // controls on every row doubled the sheet and buried Start.
+  const [editing, setEditing] = useState(false);
+  const [allMuscles, setAllMuscles] = useState(false);
   const { units } = useUnits();
   const { toast } = useFeedback();
   const qc = useQueryClient();
@@ -62,12 +61,14 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
       staleTime: 5 * 60_000,
     })),
   });
+  // The same lookup Start uses to prefill the sets (Round 3, I.1), so the
+  // load shown here is the load the workout starts at.
   const last = useQueries({
     queries: draft.exercises.map((ex, i) => {
       const id = ex.exerciseId ?? resolved[i]?.data?.id;
       return {
-        queryKey: ['exercise-last-session', id],
-        queryFn: () => apiFetch<{ data: LastSession | null }>(`/exercises/${id}/last-session`),
+        queryKey: startingLoadKey(id, draft.logDate),
+        queryFn: () => fetchStartingLoad(id!, draft.logDate),
         enabled: !!id,
         staleTime: 60_000,
       };
@@ -93,26 +94,29 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
 
   const rows = draft.exercises.map((ex, i) => {
     const lib = resolved[i]?.data ?? null;
-    const lastSession = last[i]?.data?.data ?? null;
-    const lastWorking = (lastSession?.sets ?? []).filter((s) => !s.isWarmup);
-    const lastTop = lastWorking.reduce<(typeof lastWorking)[number] | null>(
-      (b, s) => (b == null || (s.weightKg ?? 0) > (b.weightKg ?? 0) ? s : b),
-      null,
-    );
-    const lastSetKg = lastWorking[lastWorking.length - 1]?.weightKg ?? null;
+    const load = last[i]?.data ?? null;
     const copiedTop = ex.detail
       ? Math.max(0, ...ex.detail.filter((s) => !s.isWarmup).map((s) => s.weightKg ?? 0)) || null
       : null;
-    const target = ex.detail ? copiedTop : targetLoad(lastSetKg, draft.loadMultiplier, units);
+    const target = ex.detail ? copiedTop : startingWeight(load, draft.loadMultiplier, units);
+    const equipmentKind = lib?.equipment ?? ex.equipment;
+    const isLoadable = equipmentKind !== 'BODYWEIGHT' && (lib?.category ?? ex.category) !== 'CARDIO';
+    let lastLine: string | null = null;
+    if (load?.last) {
+      lastLine = `Last: ${load.last.weightKg != null ? `${displayWeight(load.last.weightKg, units)} × ` : ''}${load.last.reps ?? '—'} · ${shortDate(load.last.logDate)}`;
+    } else if (!ex.detail && load?.suggestion) {
+      // No history (Round 3, I.2): borrowed from the closest lift, and said so.
+      const s = load.suggestion;
+      lastLine = `Suggested from ${s.fromName} (${displayWeight(s.sourceWeightKg, units)} × ${s.sourceReps ?? '—'})`;
+    } else if (!ex.detail && load?.source === 'none' && isLoadable) {
+      lastLine = 'Set a starting weight';
+    }
     return {
       ex,
       muscle: (lib?.primaryMuscle ?? ex.primaryMuscle) as MuscleGroup | undefined,
-      equipment: lib?.equipment ?? ex.equipment,
+      equipment: equipmentKind,
       target,
-      lastLine:
-        lastTop && lastSession
-          ? `Last: ${lastTop.weightKg != null ? `${displayWeight(lastTop.weightKg, units)} × ` : ''}${lastTop.reps ?? '—'} · ${shortDate(String(lastSession.logDate))}`
-          : null,
+      lastLine,
     };
   });
 
@@ -157,7 +161,7 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
   const swapping = draft.exercises.find((e) => e.key === swapKey);
 
   return (
-    <div className="space-y-4 pb-2">
+    <div className="space-y-4">
       {/* Header facts */}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span
@@ -168,6 +172,16 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
         </span>
         {draft.context && <span className="text-gray-500 dark:text-gray-400">{draft.context}</span>}
         {!draft.context && draft.sourceLabel && <span className="text-gray-500 dark:text-gray-400">{draft.sourceLabel}</span>}
+        {rows.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setEditing((e) => !e)}
+            aria-pressed={editing}
+            className="ml-auto rounded-full bg-black/5 px-3 py-1 text-xs font-semibold text-indigo-600 dark:bg-white/[0.07] dark:text-indigo-300"
+          >
+            {editing ? 'Done' : 'Edit'}
+          </button>
+        )}
       </div>
 
       {/* Stat row */}
@@ -184,31 +198,46 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
         ))}
       </div>
 
-      {muscles.length > 0 && (
-        <div>
-          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Muscles</p>
-          <div className="flex flex-wrap gap-1.5">
-            {muscles.map((m) => {
-              const t = targets[m];
-              const under = t != null && t > 0 && (volume[m] ?? 0) < t;
-              return (
-                <span
-                  key={m}
-                  className={
-                    under
-                      ? 'rounded-full bg-indigo-500/15 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-200'
-                      : 'rounded-full bg-black/5 px-2.5 py-1 text-xs text-gray-600 dark:bg-white/[0.07] dark:text-gray-300'
-                  }
-                  title={under ? 'Under this week’s target' : undefined}
-                >
-                  {MUSCLE_GROUP_LABELS[m] ?? m}
-                  {under && ' · under target'}
-                </span>
-              );
-            })}
+      {muscles.length > 0 && (() => {
+        // Sets this session puts on each muscle; most-worked first.
+        const setsOn = new Map<MuscleGroup, number>();
+        for (const r of rows) if (r.muscle) setsOn.set(r.muscle, (setsOn.get(r.muscle) ?? 0) + r.ex.sets);
+        const ordered = [...muscles].sort((a, b) => (setsOn.get(b) ?? 0) - (setsOn.get(a) ?? 0));
+        const shown = allMuscles ? ordered : ordered.slice(0, 3);
+        return (
+          <div>
+            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Muscles</p>
+            <div className="flex flex-wrap gap-1.5">
+              {shown.map((m) => {
+                const t = targets[m];
+                const sets = setsOn.get(m) ?? 0;
+                // "Under target" only where this session actually moves the
+                // number (2+ sets) — said of every muscle, it meant nothing.
+                const helps = t != null && t > 0 && (volume[m] ?? 0) < t && sets >= 2;
+                return (
+                  <span
+                    key={m}
+                    className={
+                      helps
+                        ? 'rounded-full bg-indigo-500/15 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-200'
+                        : 'rounded-full bg-black/5 px-2.5 py-1 text-xs text-gray-600 dark:bg-white/[0.07] dark:text-gray-300'
+                    }
+                  >
+                    {MUSCLE_GROUP_LABELS[m] ?? m}
+                    {helps && ` · ${Math.round(volume[m] ?? 0)}/${t} this week`}
+                  </span>
+                );
+              })}
+              {!allMuscles && ordered.length > 3 && (
+                <button type="button" onClick={() => setAllMuscles(true)}
+                  className="rounded-full bg-black/5 px-2.5 py-1 text-xs font-semibold text-gray-600 dark:bg-white/[0.07] dark:text-gray-300">
+                  +{ordered.length - 3}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {equipment.length > 0 && (
         <p className="text-sm text-gray-600 dark:text-gray-300">
@@ -242,7 +271,7 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
                   </p>
                   {lastLine && <p className="text-xs text-gray-500 dark:text-gray-400">{lastLine}</p>}
                 </div>
-                <div className="flex shrink-0 items-center">
+                {editing && <div className="flex shrink-0 items-center">
                   <button type="button" aria-label={`Move ${ex.name} up`} disabled={i === 0} onClick={() => move(i, -1)}
                     className="rounded-full p-1.5 text-gray-400 hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10">
                     <ArrowUp className="h-4 w-4" />
@@ -251,9 +280,9 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
                     className="rounded-full p-1.5 text-gray-400 hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10">
                     <ArrowDown className="h-4 w-4" />
                   </button>
-                </div>
+                </div>}
               </div>
-              <div className="mt-2 flex items-center gap-1.5 pl-8">
+              {editing && <div className="mt-2 flex items-center gap-1.5 pl-8">
                 <div className="flex items-center rounded-full bg-black/5 dark:bg-white/[0.07]">
                   <button type="button" aria-label={`One set fewer of ${ex.name}`} disabled={ex.sets <= 1}
                     onClick={() => update(ex.key, { sets: ex.sets - 1 })} className="p-1.5 disabled:opacity-30">
@@ -275,7 +304,7 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
                   className="ml-auto rounded-full p-1.5 text-gray-400 hover:bg-rose-500/10 hover:text-rose-500">
                   <X className="h-4 w-4" />
                 </button>
-              </div>
+              </div>}
             </li>
           ))}
         </ol>
@@ -285,10 +314,10 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
         </p>
       )}
 
-      <button type="button" onClick={() => setAdding(true)}
+      {editing && <button type="button" onClick={() => setAdding(true)}
         className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-indigo-300/70 py-2.5 text-sm font-medium text-indigo-600 dark:border-indigo-500/30 dark:text-indigo-300">
         <Plus className="h-4 w-4" /> Add exercise
-      </button>
+      </button>}
 
       <label className="flex items-center gap-3 rounded-2xl px-1 py-1 text-sm">
         <input type="checkbox" checked={warmups} onChange={(e) => setWarmups(e.target.checked)}
@@ -297,16 +326,21 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
         <span className="text-xs text-gray-500 dark:text-gray-400">(rounded to your plates)</span>
       </label>
 
-      {/* Actions */}
-      <div className="space-y-2 pt-1">
+      {/* Actions — pinned to the bottom of the sheet, in the thumb zone
+          (Round 3, G.2/G.4): Start never sits after seven exercise cards. */}
+      <div
+        className="sticky -bottom-4 z-10 -mx-5 -mb-4 space-y-1 px-5 pt-3 pb-4"
+        style={{ background: 'linear-gradient(to bottom, transparent, var(--glass-solid) 14px)' }}
+      >
         <Button size="lg" className="w-full" onClick={() => create(draft.logDate, isToday)} isLoading={busy && !notToday}>
           {!busy && (isToday ? <Play className="h-4 w-4 fill-current" /> : <Plus className="h-4 w-4" />)}
           {isToday ? 'Start' : `Add to ${parseDateLocal(draft.logDate).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`}
         </Button>
         {isToday && !notToday && (
-          <Button variant="ghost" size="lg" className="w-full" onClick={() => setNotToday(true)}>
+          <button type="button" onClick={() => setNotToday(true)}
+            className="w-full py-2 text-sm font-semibold text-gray-500 dark:text-gray-400">
             Not today
-          </Button>
+          </button>
         )}
         {notToday && (
           <div className="surface space-y-3 rounded-2xl p-3">
@@ -337,8 +371,9 @@ export function WorkoutPreview({ initial, onDone }: { initial: Draft; onDone: ()
       </div>
 
       {/* Swap: clears the program's cue — it described the old exercise. */}
-      <Sheet open={swapping != null} onClose={() => setSwapKey(null)} title={`Swap ${swapping?.name ?? ''}`} detents={['half', 'full']}>
+      <Sheet open={swapping != null} onClose={() => setSwapKey(null)} title={`Swap ${swapping?.name ?? ''}`} detents={['fit', 'full']}>
         <ExerciseSearchForm
+          alternativesFor={{ exerciseId: swapping?.exerciseId, primaryMuscle: swapping?.primaryMuscle, equipment: swapping?.equipment }}
           placeholder="Swap to…"
           onSelect={(e) => {
             if (swapping) {

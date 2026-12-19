@@ -579,7 +579,7 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onRequestDe
       )}
 
       {/* A sheet, not an inline panel that shoved the rows below it down. */}
-      <Sheet open={!isCardio && showCalc} onClose={() => setShowCalc(false)} title="Plate calculator" detents={["peek", "half"]}>
+      <Sheet open={!isCardio && showCalc} onClose={() => setShowCalc(false)} title="Plate calculator">
         {showCalc && (
         <PlateCalculator
           weightKg={set.weightKg}

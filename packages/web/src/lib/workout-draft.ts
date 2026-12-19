@@ -3,7 +3,7 @@ import { roundToLoadable, type Units } from '@/lib/units';
 import { inferExerciseDetails } from '@/lib/infer-exercise';
 import { parseProgramTarget } from '@/lib/program-target';
 import { WORKOUT_TYPE_LABELS } from '@fittrackr/shared';
-import type { Exercise, Program, Workout, WorkoutSet, WorkoutType } from '@fittrackr/shared';
+import type { Exercise, ExercisePlanEntry, Program, Workout, WorkoutSet, WorkoutType } from '@fittrackr/shared';
 import { programSchedule, type ProgramDay } from '@/lib/program-schedule';
 
 /**
@@ -211,6 +211,116 @@ export async function resolveExercise(ex: DraftExercise, workoutType: WorkoutTyp
   return created.data;
 }
 
+// ─── Starting load (Round 3, I.1 / I.2) ──────────────────────────────────────
+
+/** One working set as `/exercises/:id/last-session` returns it. */
+export interface LoadSet {
+  setNumber?: number;
+  reps: number | null;
+  weightKg: number | null;
+  rpe?: number | null;
+  durationSec?: number | null;
+  distanceM?: number | null;
+}
+
+/**
+ * Where an exercise's starting weight comes from, and what to say about it.
+ *
+ * ONE source for the preview and for the workout it creates. They used to
+ * disagree: the preview read the last session's sets, the create path read
+ * `/last-set` ordered by row creation, and a Bulgarian split squat previewed
+ * at 50 lb (Nov 14) started at 65 (from September).
+ *
+ * - `history`: the most recent PERFORMED session on or before the workout's
+ *   date (finished, or with the exercise ticked — never a planned session),
+ *   and its top working set: heaviest, then most reps.
+ * - `suggested`: no history, so borrowed from the closest related lift the
+ *   athlete has done (RDL or trap bar for a first deadlift), scaled down.
+ *   Always labelled as a suggestion.
+ * - `none`: neither — the UI says "Set a starting weight".
+ */
+export interface StartingLoad {
+  source: 'history' | 'suggested' | 'none';
+  /** The top working set of the last performed session, for "Last: 50 × 6 · Nov 14". */
+  last: { weightKg: number | null; reps: number | null; logDate: string } | null;
+  /** The unscaled starting weight: the last top set, or the suggestion. */
+  baseKg: number | null;
+  suggestion?: { fromName: string; sourceWeightKg: number; sourceReps: number | null; logDate: string };
+}
+
+/** The top working set: heaviest, then most reps. */
+export function topWorkingSet<T extends LoadSet>(sets: T[]): T | null {
+  return sets.reduce<T | null>((best, s) => {
+    if (best == null) return s;
+    const bw = best.weightKg ?? 0;
+    const sw = s.weightKg ?? 0;
+    if (sw !== bw) return sw > bw ? s : best;
+    return (s.reps ?? 0) > (best.reps ?? 0) ? s : best;
+  }, null);
+}
+
+/** Query key for {@link fetchStartingLoad}, so the preview and anything else share a cache entry. */
+export const startingLoadKey = (exerciseId: string | undefined, logDate: string) =>
+  ['exercise-starting-load', exerciseId, logDate] as const;
+
+export async function fetchStartingLoad(
+  exerciseId: string,
+  logDate: string,
+  opts: { excludeWorkoutId?: string } = {},
+): Promise<StartingLoad> {
+  const qs = new URLSearchParams({ performed: '1', before: logDate });
+  if (opts.excludeWorkoutId) qs.set('excludeWorkoutId', opts.excludeWorkoutId);
+  try {
+    const res = await apiFetch<{ data: { logDate: string; sets: LoadSet[] } | null }>(
+      `/exercises/${exerciseId}/last-session?${qs}`,
+    );
+    const top = topWorkingSet(res.data?.sets ?? []);
+    if (res.data && top) {
+      return {
+        source: 'history',
+        last: { weightKg: top.weightKg, reps: top.reps, logDate: String(res.data.logDate).slice(0, 10) },
+        baseKg: top.weightKg != null && top.weightKg > 0 ? top.weightKg : null,
+      };
+    }
+  } catch {
+    /* fall through to a suggestion */
+  }
+  try {
+    const sug = await apiFetch<{
+      data: { fromName: string; sourceWeightKg: number; sourceReps: number | null; logDate: string; weightKg: number } | null;
+    }>(`/exercises/${exerciseId}/suggested-load`);
+    if (sug.data && sug.data.weightKg > 0) {
+      return {
+        source: 'suggested',
+        last: null,
+        baseKg: sug.data.weightKg,
+        suggestion: {
+          fromName: sug.data.fromName,
+          sourceWeightKg: sug.data.sourceWeightKg,
+          sourceReps: sug.data.sourceReps,
+          logDate: String(sug.data.logDate).slice(0, 10),
+        },
+      };
+    }
+  } catch {
+    /* nothing to suggest */
+  }
+  return { source: 'none', last: null, baseKg: null };
+}
+
+/**
+ * The weight a program-day exercise starts at: the starting load × the week
+ * multiplier, rounded to something you can load. A suggestion is rounded even
+ * at ×1, since it was scaled on the server.
+ */
+export function startingWeight(load: StartingLoad | null | undefined, loadMultiplier: number | undefined, units: Units) {
+  if (!load || load.baseKg == null) return null;
+  if (load.source === 'suggested') {
+    return Math.max(0, roundToLoadable(load.baseKg * (loadMultiplier ?? 1), units));
+  }
+  return targetLoad(load.baseKg, loadMultiplier, units);
+}
+
 /** The working weight a program-day exercise starts at: last set × the week multiplier. */
 export function targetLoad(lastKg: number | null | undefined, loadMultiplier: number | undefined, units: Units) {
   if (lastKg == null) return null;
@@ -239,11 +349,18 @@ export async function createFromDraft(
       logDate: draft.logDate,
       workoutType: draft.workoutType,
       name: draft.title,
+      // The week's note rides on the workout as a banner (Round 3, H.1).
+      sessionNote: draft.weekNote?.trim() ? draft.weekNote.trim().slice(0, 2000) : null,
       ...link,
     }),
   });
   const workoutId = res.data.id;
   const exerciseNotes: Record<string, string> = {};
+  // What the plan prescribed per exercise (Round 3, H.1). Only for plans — a
+  // program day or an AI plan — never a copy, whose "reps" is just what was
+  // done last time.
+  const exercisePlan: Record<string, ExercisePlanEntry> = {};
+  const isPlan = !!draft.programId || !!draft.planRepRanges;
   const order: string[] = [];
   const groupMap = new Map<string, string>();
   let setNumber = 1;
@@ -254,6 +371,16 @@ export async function createFromDraft(
       if (!match) continue;
       order.push(match.id);
       if (ex.notes?.trim()) exerciseNotes[match.id] = ex.notes.trim().slice(0, 1000);
+      if (isPlan && !ex.detail) {
+        const t = parseProgramTarget(ex.reps);
+        const entry: ExercisePlanEntry = {
+          repMin: t.reps,
+          repMax: t.repsMax ?? t.reps,
+          rpe: ex.rpe ?? null,
+          name: ex.name.slice(0, 255),
+        };
+        if (entry.repMin != null || entry.rpe != null || exerciseNotes[match.id]) exercisePlan[match.id] = entry;
+      }
       if (draft.planRepRanges) {
         const parts = String(ex.reps).split('-').map((p) => parseInt(p)).filter((n) => !isNaN(n));
         if (parts[0] != null) {
@@ -272,14 +399,9 @@ export async function createFromDraft(
         working = Array.from({ length: ex.sets }, (_, i) => ({ ...(w[i] ?? w[w.length - 1] ?? emptySet()) }));
       } else {
         const target = parseProgramTarget(ex.reps);
-        let lastKg: number | null = null;
-        try {
-          const last = await apiFetch<{ data: { weightKg: number | null } | null }>(`/exercises/${match.id}/last-set`);
-          lastKg = last.data?.weightKg ?? null;
-        } catch {
-          /* no history */
-        }
-        const weightKg = targetLoad(lastKg, draft.loadMultiplier, opts.units);
+        // The same lookup the preview showed (Round 3, I.1).
+        const load = await fetchStartingLoad(match.id, draft.logDate, { excludeWorkoutId: workoutId });
+        const weightKg = startingWeight(load, draft.loadMultiplier, opts.units);
         working = Array.from({ length: ex.sets }, () => ({
           ...emptySet(),
           reps: target.reps,
@@ -338,10 +460,15 @@ export async function createFromDraft(
       body: JSON.stringify({ exerciseOrder: order }),
     }).catch(() => {});
   }
-  if (Object.keys(exerciseNotes).length > 0) {
+  // One write at the end: the ids are not known until every exercise has been
+  // resolved. Failing here must not lose the workout just built.
+  const planPatch: Record<string, unknown> = {};
+  if (Object.keys(exerciseNotes).length > 0) planPatch.exerciseNotes = exerciseNotes;
+  if (Object.keys(exercisePlan).length > 0) planPatch.exercisePlan = exercisePlan;
+  if (Object.keys(planPatch).length > 0) {
     await apiFetch(`/workouts/${workoutId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ exerciseNotes }),
+      body: JSON.stringify(planPatch),
     }).catch(() => {});
   }
   return workoutId;
