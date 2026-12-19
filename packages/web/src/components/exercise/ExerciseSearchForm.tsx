@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, type ReactNode } from 'react';
+import { useEffect, useState, useRef, type ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { Input } from '@/components/ui/Input';
@@ -32,6 +32,71 @@ interface ExerciseSearchFormProps {
    */
   createOpen?: boolean;
   onCreateOpenChange?: (open: boolean) => void;
+  /**
+   * Search field at the BOTTOM, results stacking up from it — Spotlight style,
+   * in the thumb zone (Round 3, G.2). Default on: every host is a sheet.
+   */
+  searchAtBottom?: boolean;
+  /**
+   * For Swap: before anything is typed, offer 4–6 alternatives for the same
+   * muscle, same equipment first (Round 3, I). Used when `idle` is not given.
+   */
+  alternativesFor?: { exerciseId?: string; primaryMuscle?: string; equipment?: string };
+}
+
+/** Same muscle, same equipment first, never the exercise being replaced. */
+function Alternatives({ forEx, onSelect }: { forEx: NonNullable<ExerciseSearchFormProps['alternativesFor']>; onSelect: (e: Exercise) => void }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['exercises', 'alternatives', forEx.primaryMuscle],
+    queryFn: () => apiFetch<{ data: Exercise[] }>(`/exercises?muscle=${forEx.primaryMuscle}&limit=30`),
+    enabled: !!forEx.primaryMuscle,
+    staleTime: 5 * 60_000,
+  });
+  if (!forEx.primaryMuscle) return null;
+  const list = (data?.data ?? [])
+    .filter((e) => e.id !== forEx.exerciseId)
+    .sort((a, b) => Number(b.equipment === forEx.equipment) - Number(a.equipment === forEx.equipment))
+    .slice(0, 6);
+  if (isLoading) return <div className="flex justify-center py-4"><Spinner /></div>;
+  if (list.length === 0) return null;
+  return (
+    <section>
+      <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        Alternatives · {MUSCLE_GROUP_LABELS[forEx.primaryMuscle as MuscleGroup] ?? forEx.primaryMuscle}
+      </h3>
+      <ResultList list={list} onSelect={onSelect} />
+    </section>
+  );
+}
+
+function ResultList({ list, onSelect, footer }: { list: Exercise[]; onSelect: (e: Exercise) => void; footer?: ReactNode }) {
+  return (
+    <div className="surface divide-y divide-black/5 overflow-hidden rounded-2xl dark:divide-white/5">
+      {list.map((ex) => (
+        <button
+          key={ex.id}
+          type="button"
+          onClick={() => onSelect(ex)}
+          className="flex min-h-[52px] w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
+        >
+          <div
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+            style={{ backgroundColor: MUSCLE_GROUP_COLORS[ex.primaryMuscle] + '20' }}
+          >
+            <Dumbbell className="h-4 w-4" style={{ color: MUSCLE_GROUP_COLORS[ex.primaryMuscle] }} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-medium">{ex.name}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {MUSCLE_GROUP_LABELS[ex.primaryMuscle]} · {ex.equipment.toLowerCase().replace(/_/g, ' ')}
+            </p>
+          </div>
+          <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" />
+        </button>
+      ))}
+      {footer}
+    </div>
+  );
 }
 
 interface CreateForm {
@@ -47,6 +112,8 @@ export function ExerciseSearchForm({
   idle,
   createOpen,
   onCreateOpenChange,
+  searchAtBottom = true,
+  alternativesFor,
 }: ExerciseSearchFormProps) {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState('');
@@ -95,120 +162,120 @@ export function ExerciseSearchForm({
     setShowCreate(true);
   }
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Results stack up from the field: keep the newest view at the bottom.
+  useEffect(() => {
+    if (!searchAtBottom || !hasSearched) return;
+    const body = rootRef.current?.closest('[data-sheet-body]');
+    if (body) body.scrollTop = body.scrollHeight;
+  }, [searchAtBottom, hasSearched, exercises.length]);
+
+  const searchBox = (
+    <div className="relative">
+      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+      <Input
+        ref={inputRef}
+        type="search"
+        enterKeyHint="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={placeholder}
+        className="pl-9"
+        // At the bottom it waits for a tap: focusing raises the keyboard and
+        // grows the sheet, which should be the user's move (G.1).
+        autoFocus={!searchAtBottom}
+      />
+    </div>
+  );
+
+  const chips = (
+    <div className={searchAtBottom ? '-mx-5 flex gap-1.5 overflow-x-auto px-5 pb-0.5 [scrollbar-width:none]' : 'flex flex-wrap gap-1.5'} data-no-sheet-drag={searchAtBottom || undefined}>
+      {PRIMARY_MUSCLE_GROUPS.map((m) => (
+        <button
+          key={m}
+          type="button"
+          onClick={() => setMuscleFilter(muscleFilter === m ? '' : m)}
+          className={`shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors ${
+            muscleFilter === m
+              ? 'border-transparent text-white'
+              : 'border-gray-200 text-gray-600 hover:border-gray-400 dark:border-gray-700 dark:text-gray-300'
+          }`}
+          style={muscleFilter === m ? { backgroundColor: MUSCLE_GROUP_COLORS[m] } : {}}
+        >
+          {MUSCLE_GROUP_LABELS[m]}
+        </button>
+      ))}
+    </div>
+  );
+
+  const createButton = (
+    <button
+      type="button"
+      onClick={openCreate}
+      className="flex min-h-[52px] w-full items-center gap-3 px-3 py-2 text-left text-indigo-600 transition-colors hover:bg-black/[0.03] dark:text-indigo-400 dark:hover:bg-white/[0.04]"
+    >
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-950/40">
+        <Plus className="h-4 w-4" />
+      </div>
+      <span className="text-sm font-medium">Create new exercise…</span>
+    </button>
+  );
+
+  const listPart = (
+    <>
+      {isLoading && (
+        <div className="flex justify-center py-4">
+          <Spinner />
+        </div>
+      )}
+      {noResults && (
+        <div className="space-y-2 py-4 text-center">
+          <p className="text-sm text-gray-500">No exercises found for &quot;{query}&quot;</p>
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:text-indigo-800 dark:text-indigo-400"
+          >
+            <Plus className="h-4 w-4" />
+            Create &quot;{query}&quot;
+          </button>
+        </div>
+      )}
+      {exercises.length > 0 && <ResultList list={exercises} onSelect={onSelect} footer={createButton} />}
+      {!hasSearched && (idle ?? (alternativesFor ? <Alternatives forEx={alternativesFor} onSelect={onSelect} /> : null))}
+      {!hasSearched && (
+        <button
+          type="button"
+          onClick={openCreate}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-300 py-2.5 text-sm font-medium text-indigo-600 transition-colors hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-400 dark:hover:bg-indigo-950/20"
+        >
+          <Plus className="h-4 w-4" />
+          Create new exercise
+        </button>
+      )}
+    </>
+  );
+
   const selectClass = 'w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500';
 
   return (
-    <div className="space-y-3">
+    <div className={searchAtBottom && !showCreate ? 'flex min-h-full flex-col' : 'space-y-3'}>
       {!showCreate ? (
-        <>
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <Input
-              ref={inputRef}
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={placeholder}
-              className="pl-9"
-              autoFocus
-            />
+        searchAtBottom ? (
+          <div ref={rootRef} className="flex flex-1 flex-col justify-end gap-3">
+            {listPart}
+            <div className="sticky bottom-0 z-10 -mx-5 space-y-2 px-5 pb-1 pt-2" style={{ background: 'linear-gradient(to bottom, transparent, var(--glass-solid) 10px)' }}>
+              {chips}
+              {searchBox}
+            </div>
           </div>
-
-          <div className="flex gap-1.5 flex-wrap">
-            {PRIMARY_MUSCLE_GROUPS.map(
-              (m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMuscleFilter(muscleFilter === m ? '' : m)}
-                  className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
-                    muscleFilter === m
-                      ? 'text-white border-transparent'
-                      : 'text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-gray-400'
-                  }`}
-                  style={muscleFilter === m ? { backgroundColor: MUSCLE_GROUP_COLORS[m] } : {}}
-                >
-                  {MUSCLE_GROUP_LABELS[m]}
-                </button>
-              ),
-            )}
-          </div>
-
-          {isLoading && (
-            <div className="flex justify-center py-4">
-              <Spinner />
-            </div>
-          )}
-
-          {noResults && (
-            <div className="text-center py-4 space-y-2">
-              <p className="text-sm text-gray-500">No exercises found for &quot;{query}&quot;</p>
-              <button
-                type="button"
-                onClick={openCreate}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
-              >
-                <Plus className="h-4 w-4" />
-                Create &quot;{query}&quot;
-              </button>
-            </div>
-          )}
-
-          {exercises.length > 0 && (
-            <div className="divide-y divide-gray-100 dark:divide-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-              {exercises.map((ex) => (
-                <button
-                  key={ex.id}
-                  type="button"
-                  onClick={() => onSelect(ex)}
-                  className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-left"
-                >
-                  <div
-                    className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: MUSCLE_GROUP_COLORS[ex.primaryMuscle] + '20' }}
-                  >
-                    <Dumbbell
-                      className="h-4 w-4"
-                      style={{ color: MUSCLE_GROUP_COLORS[ex.primaryMuscle] }}
-                    />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{ex.name}</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {MUSCLE_GROUP_LABELS[ex.primaryMuscle]} · {ex.equipment.toLowerCase().replace(/_/g, ' ')}
-                    </p>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-gray-400 shrink-0" />
-                </button>
-              ))}
-              {/* Always offer create at the bottom of results too */}
-              <button
-                type="button"
-                onClick={openCreate}
-                className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-left text-indigo-600 dark:text-indigo-400"
-              >
-                <div className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0 bg-indigo-50 dark:bg-indigo-950/40">
-                  <Plus className="h-4 w-4" />
-                </div>
-                <span className="text-sm font-medium">Create new exercise…</span>
-              </button>
-            </div>
-          )}
-
-          {!hasSearched && idle}
-
-          {/* Show create option even before searching */}
-          {!hasSearched && (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 text-sm font-medium transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              Create new exercise
-            </button>
-          )}
-        </>
+        ) : (
+          <>
+            {searchBox}
+            {chips}
+            {listPart}
+          </>
+        )
       ) : (
         /* ── Create form ── */
         <div className="space-y-3">

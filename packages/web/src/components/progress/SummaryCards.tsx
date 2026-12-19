@@ -52,7 +52,7 @@ export function Highlights({ onOpen }: { onOpen: (exerciseId: string) => void })
         <Trophy className="h-4 w-4 text-warmup" aria-hidden /> Highlights
       </h2>
       {/* Its own horizontal scroller, so the segment pager leaves it alone. */}
-      <div data-no-pager className="-mx-4 flex snap-x gap-2.5 overflow-x-auto px-4 pb-1 scrollbar-none">
+      <div data-no-pager className="-mx-4 flex snap-x scroll-px-4 gap-2.5 overflow-x-auto px-4 pb-1 scrollbar-none">
         {prs.map((pr) => (
           <button
             key={pr.id}
@@ -91,7 +91,15 @@ export function CoachCard({ onOpen }: { onOpen: () => void }) {
         <Sparkles className="h-4 w-4 text-indigo-500 dark:text-indigo-300" aria-hidden />
         <h2 className="flex-1 font-bold">Coach</h2>
         {data?.generatedAt && (
-          <span className="text-xs text-gray-500 dark:text-gray-400">Updated {fmtDay(data.generatedAt)}</span>
+          // The window the review read, not just when — "6 sessions against
+          // ~20" means nothing without it (Round 3, I).
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {(() => {
+              const end = new Date(data.generatedAt);
+              const start = new Date(end.getTime() - ((data.data?.window?.days ?? 30) - 1) * 86_400_000);
+              return `${fmtDay(start.toLocaleDateString('en-CA'))} – ${fmtDay(end.toLocaleDateString('en-CA'))}`;
+            })()}
+          </span>
         )}
       </div>
       {isLoading ? (

@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { excludePending } from '@/lib/use-delete-workout';
+import { programFirstDay } from '@/components/plan/ProgramsView';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Play, Flame, Trophy, Sparkles, Moon, CalendarPlus, Dumbbell, CheckCircle2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
@@ -50,13 +52,13 @@ export default function TodayPage() {
   const { data: volumeData, isLoading: volumeLoading } = useQuery({
     queryKey: ['workout-volume', weekStart, weekEnd],
     queryFn: () =>
-      apiFetch<{ data: { volumeByMuscle: Record<string, number> } }>(`/workouts/volume?from=${weekStart}&to=${weekEnd}`),
+      apiFetch<{ data: { volumeByMuscle: Record<string, number> } }>(excludePending(`/workouts/volume?from=${weekStart}&to=${weekEnd}`)),
   });
   const { data: lastWeekVolume } = useQuery({
     queryKey: ['workout-volume', lastWeekStart, addDays(lastWeekStart, 6)],
     queryFn: () =>
       apiFetch<{ data: { volumeByMuscle: Record<string, number> } }>(
-        `/workouts/volume?from=${lastWeekStart}&to=${addDays(lastWeekStart, 6)}`,
+        excludePending(`/workouts/volume?from=${lastWeekStart}&to=${addDays(lastWeekStart, 6)}`),
       ),
   });
   const { data: goalData } = useQuery({
@@ -109,7 +111,10 @@ export default function TodayPage() {
       done,
       // Cardio on a day that doesn't count it: shown, but not as a done day.
       cardio: !done && onDay.some((w) => w.kind === 'cardio'),
-      planned: planDays.has(i + 1) || onDay.some((w) => !w.completedAt && w.source !== 'HEALTHKIT'),
+      // A program day before the program existed was never planned (Round 3, I).
+      planned:
+        (planDays.has(i + 1) && (!opts.program || date >= programFirstDay(opts.program)))
+        || onDay.some((w) => !w.completedAt && w.source !== 'HEALTHKIT'),
       isToday: date === today,
     };
   });

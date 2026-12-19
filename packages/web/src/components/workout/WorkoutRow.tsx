@@ -7,6 +7,7 @@ import { BarChart3, CalendarDays, Check, Clock, Copy as CopyIcon, Dumbbell, Hear
 import { Sheet } from '@/components/ui/Sheet';
 import { Button } from '@/components/ui/Button';
 import { SwipeRow, type SwipeAction } from '@/components/ui/SwipeRow';
+import { menuRowClass } from '@/components/ui/MenuRow';
 import { apiFetch } from '@/lib/api-client';
 import { copyWorkout } from '@/lib/start-workout';
 import { setCountLabel } from '@/lib/units';
@@ -17,8 +18,7 @@ import { useFeedback } from '@/providers/FeedbackProvider';
 import { WORKOUT_TYPE_COLORS, WORKOUT_TYPE_LABELS } from '@fittrackr/shared';
 import type { Workout } from '@fittrackr/shared';
 
-const menuRow =
-  'flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[15px] font-medium hover:bg-black/5 dark:hover:bg-white/[0.06]';
+const menuRow = menuRowClass;
 
 function dateOnly(d: unknown) {
   return String(d).split('T')[0];
@@ -99,8 +99,8 @@ export function WorkoutRow({
         </div>
       </SwipeRow>
 
-      <Sheet open={menu} onClose={() => setMenu(false)} title={name} detents={['peek', 'half']}>
-        <div className="space-y-1 pb-2">
+      <Sheet open={menu} onClose={() => setMenu(false)} title={name}>
+        <div data-menu className="pb-2">
           {w.completedAt && (
             <Link href={`/workouts/${w.id}/summary`} className={menuRow} onClick={() => setMenu(false)}>
               <BarChart3 className="h-4 w-4 text-gray-500" aria-hidden /> Summary
@@ -116,7 +116,7 @@ export function WorkoutRow({
               <CopyIcon className="h-4 w-4 text-gray-500" aria-hidden /> Copy to another day
             </button>
           )}
-          <button type="button" className={`${menuRow} text-rose-600 dark:text-alert`} onClick={() => { setMenu(false); deleteWorkout(w); }}>
+          <button type="button" data-destructive className={`${menuRow} text-rose-600 dark:text-alert`} onClick={() => { setMenu(false); deleteWorkout(w); }}>
             <Trash2 className="h-4 w-4" aria-hidden /> Delete
           </button>
         </div>
@@ -176,7 +176,6 @@ export function MoveCopySheet({
       onClose={onClose}
       title={mode === 'copy' ? 'Copy to…' : 'Move to…'}
       description={w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}
-      detents={['half']}
       footer={
         <div className="flex gap-2">
           <Button variant="secondary" className="flex-1" onClick={onClose}>Cancel</Button>

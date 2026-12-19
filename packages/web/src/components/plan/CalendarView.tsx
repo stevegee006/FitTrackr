@@ -194,7 +194,7 @@ export default function CalendarView() {
         title={adding ? 'Add a workout' : dayLabel}
         description={adding ? dayLabel : selectedDate === today ? 'Today' : undefined}
         onBack={adding ? () => setAdding(false) : undefined}
-        detents={['half', 'full']}
+        detents={['fit', 'full']}
       >
         {adding && selectedDate ? (
           <div className="grid grid-cols-4 gap-2 pb-2">

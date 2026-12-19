@@ -513,7 +513,8 @@ Operations:
   exercise falls out of the volume tracking.
 
 { "op": "setExerciseFields", "name": "<exact existing name>", "sets": 4, "reps": "8-12", "rpe": 8, "notes": "...", "weeks": [5,6] }
-  Change what is prescribed. Include only the fields that change.
+  Change what is prescribed. Include only the fields that change. Add
+  "dayOfWeek" (1 = Mon … 7 = Sun) only to limit it to one training day.
 
 { "op": "removeExercise", "name": "<exact existing name>", "weeks": [6] }
 

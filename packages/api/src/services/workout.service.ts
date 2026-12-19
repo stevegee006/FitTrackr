@@ -5,6 +5,25 @@ import { buildWorkoutCsv, type ExportUnits } from './workout-export.js';
 import { checkAndUpdatePersonalRecords, getPRsForWorkout, recomputePersonalRecords } from './personal-record.service.js';
 import { tally, diffTally, performedSets } from './workout-summary.js';
 import { sessionKind, dedupeImported, isSameImportedSession } from './session-kind.js';
+import { Prisma } from '@prisma/client';
+
+/**
+ * A JSON column write: `undefined` leaves it alone, `null` (or an empty map)
+ * clears it to SQL NULL. Prisma will not take a bare `null` for a Json field.
+ */
+function jsonField(v: Record<string, unknown> | null | undefined) {
+  if (v === undefined) return undefined;
+  if (v === null || Object.keys(v).length === 0) return Prisma.DbNull;
+  return v as Prisma.InputJsonValue;
+}
+
+/** Drop one exercise's key from a per-exercise JSON map; null when it empties. */
+function withoutKey(json: unknown, key: string): Record<string, unknown> | null {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
+  const o = { ...(json as Record<string, unknown>) };
+  delete o[key];
+  return Object.keys(o).length ? o : null;
+}
 
 /**
  * Ownership guard for the handful of routes that write sets with a raw
@@ -40,6 +59,10 @@ export async function createWorkout(
       programId: data.programId ?? null,
       programWeek: data.programWeek ?? null,
       programDay: data.programDay ?? null,
+      // What the program said for this session (Round 3, H.1).
+      exerciseNotes: jsonField(data.exerciseNotes ?? undefined),
+      exercisePlan: jsonField(data.exercisePlan ?? undefined),
+      sessionNote: data.sessionNote?.trim() || null,
     },
     include: { sets: { include: { exercise: true }, orderBy: { setNumber: 'asc' } } },
   });
@@ -118,6 +141,12 @@ export async function updateWorkout(
       ...(data.name !== undefined && { name: data.name }),
       ...(data.notes !== undefined && { notes: data.notes }),
       ...(data.durationMin !== undefined && { durationMin: data.durationMin }),
+      // Whole-map replacement, as the client sends them. exerciseNotes was
+      // accepted by the schema but never written here, so program cues sent
+      // after a program-day start were silently dropped (Round 3, H).
+      ...(data.exerciseNotes !== undefined && { exerciseNotes: jsonField(data.exerciseNotes) }),
+      ...(data.exercisePlan !== undefined && { exercisePlan: jsonField(data.exercisePlan) }),
+      ...(data.sessionNote !== undefined && { sessionNote: data.sessionNote?.trim() || null }),
     },
     include: { sets: { include: { exercise: true }, orderBy: { setNumber: 'asc' } } },
   });
@@ -509,7 +538,13 @@ export async function deleteWorkoutExercise(
 
     await tx.workout.update({
       where: { id: workoutId },
-      data: { exerciseOrder: workout.exerciseOrder.filter((e) => e !== exerciseId) },
+      data: {
+        exerciseOrder: workout.exerciseOrder.filter((e) => e !== exerciseId),
+        // Its cue and prescription go with it, or re-adding it later would
+        // resurrect a plan the athlete removed.
+        exerciseNotes: jsonField(withoutKey(workout.exerciseNotes, exerciseId)),
+        exercisePlan: jsonField(withoutKey(workout.exercisePlan, exerciseId)),
+      },
     });
 
     for (const groupId of groupIds) {
@@ -586,6 +621,11 @@ export async function getWorkoutSummary(
     // Sets from older workouts are ignored — the list is already date-ordered.
   }
 
+  // The program's cue and prescription in effect for this session (Round 3,
+  // H.2), so the recap can say what the plan asked for.
+  const cues = (workout.exerciseNotes ?? {}) as Record<string, string>;
+  const plans = (workout.exercisePlan ?? {}) as Record<string, { repMin?: number | null; repMax?: number | null; rpe?: number | null }>;
+
   const exercises = exerciseIds.map((exerciseId) => {
     const mine = performed.filter((s) => s.exerciseId === exerciseId);
     const current = tally(mine);
@@ -605,6 +645,10 @@ export async function getWorkoutSummary(
       previousDate: prevEntry ? prevEntry.logDate.toISOString().split('T')[0] : null,
       delta,
       isFirstTime: previous == null,
+      cue: typeof cues[exerciseId] === 'string' ? cues[exerciseId] : null,
+      plan: plans[exerciseId]
+        ? { repMin: plans[exerciseId].repMin ?? null, repMax: plans[exerciseId].repMax ?? null, rpe: plans[exerciseId].rpe ?? null }
+        : null,
     };
   });
 
@@ -624,6 +668,8 @@ export async function getWorkoutSummary(
       // showing a zero that looks like a terrible effort.
       avgHeartRateBpm: workout.avgHeartRateBpm,
       activeEnergyKcal: workout.activeEnergyKcal,
+      programWeek: workout.programWeek,
+      sessionNote: workout.sessionNote,
     },
     totals: {
       exercises: exerciseIds.length,
@@ -653,11 +699,13 @@ export async function getWeeklyVolume(
   userId: string,
   from: string,
   to: string,
+  excludeIds: string[] = [],
 ) {
   const sets = await fastify.prisma.workoutSet.findMany({
     where: {
       workout: {
         userId,
+        ...(excludeIds.length ? { id: { notIn: excludeIds } } : {}),
         logDate: {
           gte: new Date(from + 'T00:00:00Z'),
           lte: new Date(to + 'T23:59:59Z'),
@@ -824,7 +872,28 @@ export async function switchWorkoutExercise(
       ? workout.exerciseOrder.map((e) => (e === fromExerciseId ? toExerciseId : e))
       : [...workout.exerciseOrder, toExerciseId];
 
-    await tx.workout.update({ where: { id: workoutId }, data: { exerciseOrder: order } });
+    // The cue belonged to the old exercise ("feet low and narrow" on a hack
+    // squat is wrong on a leg press), so it is dropped, not carried (Round 3,
+    // H.3). The rep range and RPE are the slot's prescription and move to the
+    // new exercise — but without the program name, so "Save to program"
+    // cannot write the new exercise's cue onto the old one.
+    const plan = (workout.exercisePlan && typeof workout.exercisePlan === 'object' && !Array.isArray(workout.exercisePlan))
+      ? (workout.exercisePlan as Record<string, Record<string, unknown>>)
+      : null;
+    let nextPlan: Record<string, unknown> | null | undefined;
+    if (plan && plan[fromExerciseId]) {
+      const { name: _drop, ...rest } = plan[fromExerciseId];
+      nextPlan = { ...withoutKey(plan, fromExerciseId), [toExerciseId]: rest };
+    }
+
+    await tx.workout.update({
+      where: { id: workoutId },
+      data: {
+        exerciseOrder: order,
+        exerciseNotes: jsonField(withoutKey(workout.exerciseNotes, fromExerciseId)),
+        ...(nextPlan !== undefined && { exercisePlan: jsonField(nextPlan) }),
+      },
+    });
   });
 
   // Both exercises' records are now wrong: the old one may still hold a best

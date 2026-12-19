@@ -40,6 +40,10 @@ interface SummaryExercise {
     durationSec: number; distanceM: number;
   } | null;
   isFirstTime: boolean;
+  /** The program cue in effect for this session (Round 3, H.2); absent on an older API. */
+  cue?: string | null;
+  /** What the program prescribed for it; null when not from a program. */
+  plan?: { repMin: number | null; repMax: number | null; rpe: number | null } | null;
 }
 
 interface WorkoutSummary {
@@ -68,6 +72,17 @@ interface WorkoutSummary {
     recordType: 'MAX_WEIGHT' | 'MAX_REPS' | 'MAX_1RM';
     value: number;
   }>;
+}
+
+/** "5–6 reps · RPE 8" from a session's plan, or null. */
+function planTarget(plan: SummaryExercise['plan']): string | null {
+  if (!plan) return null;
+  const lo = plan.repMin ?? plan.repMax;
+  const hi = plan.repMax ?? plan.repMin;
+  const bits: string[] = [];
+  if (lo != null && hi != null && hi > 0) bits.push(lo === hi ? `${lo} reps` : `${lo}–${hi} reps`);
+  if (plan.rpe != null) bits.push(`RPE ${plan.rpe}`);
+  return bits.length ? bits.join(' · ') : null;
 }
 
 const PR_LABEL: Record<string, string> = {
@@ -397,6 +412,16 @@ export default function WorkoutSummaryPage() {
                   </span>
                 )}
               </div>
+
+              {/* What the plan asked for, as it stood in this session — the
+                  cue can change later in the program (Round 3, H.2). */}
+              {(ex.cue || planTarget(ex.plan)) && (
+                <p className="text-xs italic text-gray-600 dark:text-gray-300">
+                  <span className="mr-1.5 rounded bg-indigo-500/15 px-1.5 not-italic font-semibold text-indigo-600 dark:text-indigo-300">Plan</span>
+                  {planTarget(ex.plan) && <span className="not-italic text-gray-500 dark:text-gray-400">{planTarget(ex.plan)}{ex.cue ? ' · ' : ''}</span>}
+                  {ex.cue}
+                </p>
+              )}
 
               {/* Time-based work (a walk, a row) has no meaningful rep count —
                   showing "1 rep" for a 9 minute walk was the old behaviour. */}

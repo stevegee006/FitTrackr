@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
 import { Spinner } from '@/components/ui/Spinner';
 import { SwipeRow } from '@/components/ui/SwipeRow';
+import { MenuRow } from '@/components/ui/MenuRow';
 import { GenerateProgramSheet, nextMonday } from '@/components/plan/GenerateProgramSheet';
 import { DAY_NAMES, ProgramDaySheet } from '@/components/plan/ProgramDaySheet';
 import { programSchedule } from '@/lib/program-schedule';
@@ -54,6 +55,22 @@ function describeEdit(edit: Record<string, any>, matched: number): string {
 }
 
 type DayState = 'done' | 'missed' | 'today' | 'upcoming' | 'before';
+
+/**
+ * The first day the program could have been trained: the chosen start date,
+ * or — for programs made before start dates existed — the day it was
+ * created. Days before it are blank, not "missed" (Round 3, I).
+ */
+export function programFirstDay(p: Pick<Program, 'startsOn' | 'createdAt'>): string {
+  if (p.startsOn) return p.startsOn;
+  return new Date(p.createdAt).toLocaleDateString('en-CA');
+}
+
+/** Short day-cell labels that fit a 1/7-width cell (no "Uppe", "Lowe"). */
+const SHORT_TYPE: Record<string, string> = {
+  PUSH: 'Push', PULL: 'Pull', LEGS: 'Legs', UPPER: 'Upper', LOWER: 'Lower',
+  FULL_BODY: 'Full', CARDIO: 'Cardio', CUSTOM: 'Other',
+};
 
 /**
  * Plan › Program (Round 2, F.2).
@@ -159,7 +176,7 @@ function ProgramCard({ program: p }: { program: Program }) {
       return String(w.logDate).slice(0, 10) === date && day != null && w.workoutType === day.workoutType;
     });
     if (done) return 'done';
-    if (p.startsOn && date < p.startsOn) return 'before';
+    if (date < programFirstDay(p)) return 'before';
     if (date === today) return 'today';
     if (date < today) return 'missed';
     return 'upcoming';
@@ -216,10 +233,15 @@ function ProgramCard({ program: p }: { program: Program }) {
 
       {/* Weeks: deloads say so in words. */}
       {pd.weeks && pd.weeks.length > 1 && (
-        <div className="scrollbar-none flex gap-1.5 overflow-x-auto px-4 pb-2">
+        <div
+          className="scrollbar-none flex gap-1.5 overflow-x-auto px-4 pb-2"
+          // The row scrolls; the fade says so instead of cutting a label.
+          style={{ maskImage: 'linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 40px), transparent)', WebkitMaskImage: 'linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 40px), transparent)' }}
+        >
           {pd.weeks.map((w, i) => (
             <button
               key={i}
+              ref={weekIdx === i ? (el) => el?.scrollIntoView({ block: 'nearest', inline: 'center' }) : undefined}
               type="button"
               onClick={() => setWeekIdx(i)}
               aria-pressed={weekIdx === i}
@@ -253,7 +275,7 @@ function ProgramCard({ program: p }: { program: Program }) {
           const day = week?.days.find((d) => d.dayOfWeek === dow);
           const st = stateOf(dow);
           const selected = selDow === dow;
-          const tone = !day
+          const tone = !day || st === 'before'
             ? 'opacity-45'
             : st === 'done' ? 'bg-emerald-500/15 text-emerald-700 dark:text-done'
             : st === 'missed' ? 'bg-rose-500/10 text-rose-600 dark:text-rose-300'
@@ -270,8 +292,8 @@ function ProgramCard({ program: p }: { program: Program }) {
             >
               <span className="text-xs font-medium">{label}</span>
               {day ? (
-                <span className="text-xs font-bold leading-tight">
-                  {st === 'done' ? <Check className="mx-auto h-3.5 w-3.5" aria-hidden /> : WORKOUT_TYPE_LABELS[day.workoutType].slice(0, 4)}
+                <span className="max-w-full truncate px-0.5 text-xs font-bold leading-tight tracking-tight">
+                  {st === 'done' ? <Check className="mx-auto h-3.5 w-3.5" aria-hidden /> : SHORT_TYPE[day.workoutType] ?? WORKOUT_TYPE_LABELS[day.workoutType]}
                 </span>
               ) : (
                 <span className="text-xs leading-tight text-gray-400">—</span>
@@ -292,8 +314,8 @@ function ProgramCard({ program: p }: { program: Program }) {
       )}
 
       {/* ••• menu */}
-      <Sheet open={menu} onClose={() => setMenu(false)} title={p.name} detents={['half']}>
-        <div className="space-y-1 pb-2">
+      <Sheet open={menu} onClose={() => setMenu(false)} title={p.name}>
+        <div data-menu className="pb-2">
           <MenuRow icon={<Pencil className="h-4 w-4" />} label="Rename" onClick={() => { setMenu(false); setRenaming(true); }} />
           <MenuRow icon={<RotateCcw className="h-4 w-4" />} label="Restart" onClick={() => { setMenu(false); setRestarting(true); }} />
           <MenuRow
@@ -307,7 +329,7 @@ function ProgramCard({ program: p }: { program: Program }) {
 
       {renaming && <RenameSheet program={p} onClose={() => setRenaming(false)} onSave={(name) => update({ name }, 'Renamed').then((ok) => ok && setRenaming(false))} />}
 
-      <Sheet open={restarting} onClose={() => setRestarting(false)} title="Restart from week 1" description="Logged sessions stay in history." detents={['half']}>
+      <Sheet open={restarting} onClose={() => setRestarting(false)} title="Restart from week 1" description="Logged sessions stay in history.">
         <div className="space-y-2 pb-2">
           <Button size="lg" className="w-full" onClick={() => update({ startDate: today, isActive: true }, 'Restarted today').then(() => setRestarting(false))}>Start today</Button>
           <Button size="lg" variant="secondary" className="w-full" onClick={() => update({ startDate: nextMonday(today), isActive: true }, 'Restarts next Monday').then(() => setRestarting(false))}>Start next Monday</Button>
@@ -321,7 +343,6 @@ function ProgramCard({ program: p }: { program: Program }) {
         onClose={() => setDeleting(false)}
         title={`Delete ${p.name}?`}
         description={`Your ${p.loggedSessions ?? 0} logged ${p.loggedSessions === 1 ? 'session stays' : 'sessions stay'} in history.`}
-        detents={['peek']}
         footer={
           <div className="flex gap-2">
             <Button variant="secondary" className="flex-1" onClick={() => setDeleting(false)}>Cancel</Button>
@@ -361,18 +382,6 @@ function ProgramCard({ program: p }: { program: Program }) {
   );
 }
 
-function MenuRow({ icon, label, onClick, destructive }: { icon: React.ReactNode; label: string; onClick: () => void; destructive?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[15px] font-medium hover:bg-black/5 dark:hover:bg-white/[0.06] ${destructive ? 'text-rose-600 dark:text-alert' : ''}`}
-    >
-      <span className={destructive ? '' : 'text-gray-500'}>{icon}</span> {label}
-    </button>
-  );
-}
-
 function RenameSheet({ program, onClose, onSave }: { program: Program; onClose: () => void; onSave: (name: string) => void }) {
   const [name, setName] = useState(program.name);
   return (
@@ -380,7 +389,6 @@ function RenameSheet({ program, onClose, onSave }: { program: Program; onClose: 
       open
       onClose={onClose}
       title="Rename"
-      detents={['peek']}
       footer={<Button size="lg" className="w-full" disabled={!name.trim()} onClick={() => onSave(name.trim().slice(0, 255))}>Save</Button>}
     >
       <input

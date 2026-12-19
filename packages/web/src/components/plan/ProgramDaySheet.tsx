@@ -249,12 +249,21 @@ export function ProgramDaySheet({
         onClose={() => setSwapping(null)}
         title={`Swap ${swapping ?? ''}`}
         description={`Replaces it in all ${weeksTotal} weeks. The old cue is cleared.`}
-        detents={['full']}
+        detents={['fit', 'full']}
       >
         {busy ? (
           <p className="py-6 text-center text-sm text-gray-500">Updating…</p>
         ) : (
-          swapping && <ExerciseSearchForm placeholder="Replace with…" onSelect={(picked) => swap(swapping, picked)} />
+          swapping && (
+            <ExerciseSearchForm
+              placeholder="Replace with…"
+              alternativesFor={(() => {
+                const ex = day?.exercises.find((e) => e.name === swapping);
+                return { primaryMuscle: ex?.primaryMuscle, equipment: ex?.equipment };
+              })()}
+              onSelect={(picked) => swap(swapping, picked)}
+            />
+          )
         )}
       </Sheet>
 

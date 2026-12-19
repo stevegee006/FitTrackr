@@ -363,7 +363,11 @@ html[data-sheets] .ft-page-scale {
   to { background-position: 200% 0; }
 }
 
-.ft-sheet-in { animation: ft-sheet-in 320ms var(--ease-spring) both; }
+.ft-sheet-in { animation: ft-sheet-in 320ms var(--ease-spring) backwards; }
+/* A drag must never become a text selection (Round 3, G.3). Fields and
+   anything marked select-text keep normal selection. */
+.ft-sheet-chrome { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.ft-sheet-chrome :is(input, textarea, [contenteditable], .select-text) { -webkit-user-select: text; user-select: text; }
 .ft-fade-in { animation: ft-fade-in 200ms var(--ease-out-soft) both; }
 /* `backwards`, NOT `both`: a held end state leaves main with an identity
    transform MATRIX (not `none`), which makes main the containing block for
@@ -479,3 +483,28 @@ html[data-sheets] .ft-page-scale {
   to   { transform: translate(calc(-50% + var(--ft-bx)), calc(-50% + var(--ft-by))) scale(1); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .ft-burst-dot { display: none; } }
+
+/* ── Menus (Round 3, G.2): the destructive row goes FIRST, above a divider,
+   away from the thumb. (Visual order via `order`; source order is unchanged
+   so the markup still reads top-to-bottom for screen readers.) */
+[data-menu] { display: flex; flex-direction: column; gap: 2px; }
+[data-menu] > [data-destructive] { order: -1; position: relative; margin-bottom: 12px; }
+[data-menu] > [data-destructive]::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -7px;
+  border-top: 1px solid var(--hairline);
+}
+
+/* Resting during a focused session (Round 3, I): the rest bar stacks ABOVE a
+   slimmer workout dock instead of replacing it, so + Exercise and Finish stay. */
+html[data-docked]:has([data-focus-dock]) {
+  --focus-dock-h: 52px;
+  --rest-bottom: calc(var(--dock-bottom) + 52px + 8px);
+  --toast-bottom: calc(var(--dock-bottom) + 52px + var(--dock-h) + 20px);
+}
+html[data-docked][data-focus]:has([data-focus-dock]) .ft-main {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 52px + var(--dock-h) + 48px);
+}

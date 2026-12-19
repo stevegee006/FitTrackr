@@ -33,7 +33,7 @@ export async function mergeExercise(
 
   const workouts = await fastify.prisma.workout.findMany({
     where: { userId, sets: { some: { exerciseId: sourceId } } },
-    select: { id: true, exerciseOrder: true, exerciseNotes: true, acceptedSuggestions: true },
+    select: { id: true, exerciseOrder: true, exerciseNotes: true, exercisePlan: true, acceptedSuggestions: true },
   });
 
   const rekey = (json: unknown) => {
@@ -60,6 +60,7 @@ export async function mergeExercise(
         data: {
           exerciseOrder: order,
           exerciseNotes: (rekey(w.exerciseNotes) ?? undefined) as any,
+          exercisePlan: (rekey(w.exercisePlan) ?? undefined) as any,
           acceptedSuggestions: (rekey(w.acceptedSuggestions) ?? undefined) as any,
         },
       });

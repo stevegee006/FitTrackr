@@ -37,7 +37,7 @@ export function SummaryView() {
         {/* Keyed by week: the recap opens on the week the card shows. */}
         <RecapView key={week} initialWeek={week} showTitle={false} />
       </Sheet>
-      <Sheet open={sheet === 'muscles'} onClose={close} title="All muscles" detents={['half', 'full']} initial="full">
+      <Sheet open={sheet === 'muscles'} onClose={close} title="All muscles" detents={['half', 'full']}>
         <AllMuscles />
       </Sheet>
       <Sheet open={sheet === 'coach'} onClose={close} title="Coach" detents={['full']}>

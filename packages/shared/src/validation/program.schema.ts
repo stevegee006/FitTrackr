@@ -57,6 +57,12 @@ export const programEditSchema = z.discriminatedUnion('op', [
     reps: z.string().max(40).optional(),
     rpe: z.number().min(1).max(10).optional(),
     notes: z.string().max(1000).optional(),
+    /**
+     * Only that training day (1 = Mon). "Save to program" from the logger
+     * sends it, so a cue edited on Saturday's deadlift does not overwrite a
+     * different cue on Wednesday's. Omitted = every day the exercise is on.
+     */
+    dayOfWeek: z.number().int().min(1).max(7).optional(),
     weeks: z.array(z.number().int().min(1).max(52)).max(52).optional(),
   }),
   z.object({

@@ -100,8 +100,13 @@ export default async function workoutRoutes(fastify: FastifyInstance) {
   fastify.get('/workouts/volume', {
     preHandler: [fastify.authenticate],
     handler: async (req) => {
-      const { from, to } = req.query as any;
-      const data = await workoutService.getWeeklyVolume(fastify, req.user.sub, from, to);
+      const { from, to, exclude } = req.query as any;
+      // `exclude`: workouts deleted on the client but still inside their Undo
+      // window — their sets must stop counting at once (Round 3, I).
+      const excludeIds = typeof exclude === 'string'
+        ? exclude.split(',').filter((x: string) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 50)
+        : [];
+      const data = await workoutService.getWeeklyVolume(fastify, req.user.sub, from, to, excludeIds);
       return { data };
     },
   });

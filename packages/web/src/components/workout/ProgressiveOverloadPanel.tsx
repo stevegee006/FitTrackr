@@ -19,6 +19,8 @@ interface ProgressiveOverloadPanelProps {
   onClose: () => void;
   /** Inside a Sheet: no own frame or header — the sheet has both. */
   bare?: boolean;
+  /** The program's cue for this exercise in the current session (Round 3, H.2). */
+  planCue?: string | null;
 }
 
 interface HistorySet {
@@ -32,6 +34,8 @@ interface HistorySet {
 interface HistorySession {
   date: string;
   sets: HistorySet[];
+  /** The program cue in effect that session; absent on an older API. */
+  cue?: string | null;
 }
 
 interface AiSuggestion {
@@ -60,6 +64,7 @@ export function ProgressiveOverloadPanel({
   repRangeMax,
   onClose,
   bare,
+  planCue,
 }: ProgressiveOverloadPanelProps) {
   const queryClient = useQueryClient();
   const [aiLoading, setAiLoading] = useState(false);
@@ -239,6 +244,12 @@ export function ProgressiveOverloadPanel({
       </div>
 
       <div className="px-4 pt-3 pb-1">
+        {planCue && (
+          <p className="mb-3 text-xs italic text-gray-600 dark:text-gray-300">
+            <span className="mr-1.5 rounded bg-indigo-500/15 px-1.5 not-italic font-semibold text-indigo-600 dark:text-indigo-300">Plan</span>
+            {planCue}
+          </p>
+        )}
         <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">
           Recent History
         </p>
@@ -263,12 +274,16 @@ export function ProgressiveOverloadPanel({
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-gray-800">
                 {sessions.map((session) => (
-                  <tr key={session.date}>
+                  <tr key={session.date} className="align-top">
                     <td className="py-1 pr-3 text-gray-500 dark:text-gray-400 whitespace-nowrap">
                       {formatDate(session.date)}
                     </td>
                     <td className="py-1 pr-3 text-gray-700 dark:text-gray-300">
                       {formatSets(session.sets)}
+                      {/* The cue the plan gave that session (Round 3, H.2). */}
+                      {session.cue && (
+                        <span className="mt-0.5 line-clamp-2 italic text-gray-500 dark:text-gray-400">Plan: {session.cue}</span>
+                      )}
                     </td>
                     <td className="py-1 text-gray-700 dark:text-gray-300 whitespace-nowrap">
                       {getBestWeight(session.sets)}

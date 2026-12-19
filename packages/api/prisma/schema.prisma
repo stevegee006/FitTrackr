@@ -320,6 +320,24 @@ model Workout {
    * presence in a workout is implied by its sets plus `exerciseOrder`.
    */
   exerciseNotes Json?       @map("exercise_notes")
+  /**
+   * What the program prescribed for each exercise in THIS session, keyed by
+   * exercise id: `{ repMin, repMax, rpe, name }` (migration 0018, Round 3 H.1).
+   *
+   * The cue itself stays in `exerciseNotes` above — that column already was
+   * the program-cue map, and keeping it means the merge rekey and older rows
+   * need nothing new. This holds the numbers: the rep range overrides the
+   * exercise's global preference for this workout only, and the RPE is the
+   * target the logger prefills. `name` is the program's own spelling of the
+   * exercise ("Deadlift" may have resolved to "Conventional Deadlift"), so
+   * "Save to program" can find it; a swap drops it along with the cue.
+   *
+   * NULL for every workout not started from a program day.
+   */
+  exercisePlan  Json?       @map("exercise_plan")
+  /// The program week's note ("Baseline week: establish working weights…"),
+  /// shown as a banner at the top of the logger (migration 0018).
+  sessionNote   String?     @map("session_note") @db.Text
   /// Overload suggestions accepted during this session, by exercise id, so the
   /// session coach can see what the athlete was told to do (migration 0015).
   acceptedSuggestions Json? @map("accepted_suggestions")

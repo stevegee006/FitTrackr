@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { excludePending } from '@/lib/use-delete-workout';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { addDays, parseDateLocal, todayString } from '@/lib/utils';
@@ -25,7 +26,7 @@ export function useWeeklyTargets() {
 export function useVolume(from: string, to: string) {
   return useQuery({
     queryKey: ['workout-volume', from, to],
-    queryFn: () => apiFetch<VolumeResponse>(`/workouts/volume?from=${from}&to=${to}`),
+    queryFn: () => apiFetch<VolumeResponse>(excludePending(`/workouts/volume?from=${from}&to=${to}`)),
     placeholderData: (prev) => prev,
   });
 }
