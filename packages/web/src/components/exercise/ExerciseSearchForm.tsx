@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, type ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { Input } from '@/components/ui/Input';
@@ -24,6 +24,14 @@ import { Search, Dumbbell, ChevronRight, Plus, X, Check } from 'lucide-react';
 interface ExerciseSearchFormProps {
   onSelect: (exercise: Exercise) => void;
   placeholder?: string;
+  /** Shown before anything is typed or filtered (recents, suggestions). */
+  idle?: ReactNode;
+  /**
+   * Controlled create step. When given, the form does not draw its own
+   * "New Exercise" header â€” the host (a Sheet) shows it with a back chevron.
+   */
+  createOpen?: boolean;
+  onCreateOpenChange?: (open: boolean) => void;
 }
 
 interface CreateForm {
@@ -33,11 +41,20 @@ interface CreateForm {
   category: string;
 }
 
-export function ExerciseSearchForm({ onSelect, placeholder = 'Search exercisesâ€¦' }: ExerciseSearchFormProps) {
+export function ExerciseSearchForm({
+  onSelect,
+  placeholder = 'Search exercisesâ€¦',
+  idle,
+  createOpen,
+  onCreateOpenChange,
+}: ExerciseSearchFormProps) {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState('');
   const [muscleFilter, setMuscleFilter] = useState('');
-  const [showCreate, setShowCreate] = useState(false);
+  const [ownCreate, setOwnCreate] = useState(false);
+  const controlled = createOpen !== undefined;
+  const showCreate = controlled ? createOpen : ownCreate;
+  const setShowCreate = (v: boolean) => (controlled ? onCreateOpenChange?.(v) : setOwnCreate(v));
   const [createForm, setCreateForm] = useState<CreateForm>({
     name: '',
     primaryMuscle: 'CHEST',
@@ -104,7 +121,7 @@ export function ExerciseSearchForm({ onSelect, placeholder = 'Search exercisesâ€
                   key={m}
                   type="button"
                   onClick={() => setMuscleFilter(muscleFilter === m ? '' : m)}
-                  className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${
+                  className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
                     muscleFilter === m
                       ? 'text-white border-transparent'
                       : 'text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-gray-400'
@@ -178,6 +195,8 @@ export function ExerciseSearchForm({ onSelect, placeholder = 'Search exercisesâ€
             </div>
           )}
 
+          {!hasSearched && idle}
+
           {/* Show create option even before searching */}
           {!hasSearched && (
             <button
@@ -193,7 +212,7 @@ export function ExerciseSearchForm({ onSelect, placeholder = 'Search exercisesâ€
       ) : (
         /* â”€â”€ Create form â”€â”€ */
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          {!controlled && <div className="flex items-center justify-between">
             <p className="text-sm font-semibold">New Exercise</p>
             <button aria-label="Close"
               type="button"
@@ -202,7 +221,7 @@ export function ExerciseSearchForm({ onSelect, placeholder = 'Search exercisesâ€
             >
               <X className="h-4 w-4" />
             </button>
-          </div>
+          </div>}
 
           <div>
             <label className="text-xs font-medium text-gray-500 dark:text-gray-400 block mb-1">Name</label>
@@ -250,7 +269,7 @@ export function ExerciseSearchForm({ onSelect, placeholder = 'Search exercisesâ€
                   key={k}
                   type="button"
                   onClick={() => setCreateForm((f) => ({ ...f, category: k }))}
-                  className={`text-[11px] px-2.5 py-1 rounded-full border font-medium transition-colors ${
+                  className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-colors ${
                     createForm.category === k
                       ? 'bg-indigo-600 text-white border-indigo-600'
                       : 'text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-gray-400'

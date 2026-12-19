@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { tally, performedSets } from './workout-summary.js';
+import { sessionKind, dedupeImported, countsAsTrainingDay, cardioCountsFor, type SessionKind } from './session-kind.js';
 
 /**
  * Facts for one calendar week — no AI, so the page renders even with no API
@@ -24,6 +25,9 @@ export interface RecapTotals {
   trainingMin: number;
   /** Logged but never ticked, so excluded — see performedSets. */
   skippedSets: number;
+  /** `sessions` split by kind (D.2). Neither counts a 0-set imported lift. */
+  strengthSessions: number;
+  cardioSessions: number;
 }
 
 type WorkoutWithSets = {
@@ -33,6 +37,8 @@ type WorkoutWithSets = {
   logDate: Date;
   durationMin: number | null;
   completedAt: Date | null;
+  source: string;
+  distanceM: number | null;
   sets: Array<{
     exerciseId: string;
     reps: number | null;
@@ -60,6 +66,7 @@ function totalsFor(workouts: WorkoutWithSets[]): RecapTotals {
   const performed = performedAcross(workouts);
   const t = tally(performed);
   const allSets = workouts.reduce((n, w) => n + w.sets.length, 0);
+  const kinds = workouts.map(sessionKind);
 
   return {
     // Finished sessions only. A week of planned workouts reported "5 sessions"
@@ -72,6 +79,8 @@ function totalsFor(workouts: WorkoutWithSets[]): RecapTotals {
     distanceM: Math.round(t.distanceM),
     trainingMin: workouts.reduce((n, w) => n + (w.durationMin ?? 0), 0),
     skippedSets: allSets - performed.length,
+    strengthSessions: kinds.filter((k) => k === 'strength').length,
+    cardioSessions: kinds.filter((k) => k === 'cardio').length,
   };
 }
 
@@ -95,7 +104,7 @@ export async function getWeeklyRecap(
 
   const select = {
     id: true, name: true, workoutType: true, logDate: true,
-    durationMin: true, completedAt: true,
+    durationMin: true, completedAt: true, source: true, distanceM: true,
     sets: {
       where: { isWarmup: false },
       select: {
@@ -107,12 +116,14 @@ export async function getWeeklyRecap(
   } as const;
 
   // Both weeks in one round trip, then split — the previous week is only ever
-  // used for the deltas, so it does not need its own query.
-  const workouts = (await fastify.prisma.workout.findMany({
+  // used for the deltas, so it does not need its own query. Imported
+  // duplicates (one walk saved by both the watch and the phone) are dropped
+  // here so nothing below counts them twice.
+  const workouts = dedupeImported((await fastify.prisma.workout.findMany({
     where: { userId, logDate: { gte: prevStart, lte: end } },
-    orderBy: { logDate: 'asc' },
+    orderBy: [{ logDate: 'asc' }, { createdAt: 'asc' }],
     select,
-  })) as unknown as WorkoutWithSets[];
+  })) as unknown as WorkoutWithSets[]);
 
   const thisWeek = workouts.filter((w) => w.logDate >= start);
   const prevWeek = workouts.filter((w) => w.logDate <= prevEnd);
@@ -174,18 +185,22 @@ export async function getWeeklyRecap(
     orderBy: { achievedAt: 'desc' },
   });
 
-  const [goal, profile] = await Promise.all([
+  const [goal, profile, cardioCounts] = await Promise.all([
     fastify.prisma.trainingGoal.findFirst({
       where: { userId, isActive: true },
       orderBy: { createdAt: 'desc' },
     }),
     fastify.prisma.userProfile.findUnique({ where: { userId } }),
+    cardioCountsFor(fastify, userId),
   ]);
 
   // Distinct DAYS trained, not sessions: two workouts in one day is one
-  // training day, which is how the weekly streak counts it too.
+  // training day, which is how the weekly streak counts it too. Strength
+  // only, unless the athlete counts cardio (Me > Training) — a week of walks
+  // is not five training days for someone building muscle.
+  const kindOf = new Map<string, SessionKind>(thisWeek.map((w) => [w.id, sessionKind(w)]));
   const trainingDays = new Set(
-    thisWeek.filter((w) => w.completedAt != null).map((w) => ymd(w.logDate)),
+    thisWeek.filter((w) => countsAsTrainingDay(kindOf.get(w.id)!, cardioCounts)).map((w) => ymd(w.logDate)),
   ).size;
   const weeklyFrequency = profile?.weeklyFrequency ?? goal?.weeklyFrequency ?? null;
 
@@ -200,6 +215,9 @@ export async function getWeeklyRecap(
       durationMin: w.durationMin,
       isFinished: w.completedAt != null,
       sets: performedSets(w.sets, { isFinished: w.completedAt != null }).length,
+      kind: kindOf.get(w.id)!,
+      source: w.source,
+      distanceM: w.distanceM,
     })),
     totals,
     previous: {
@@ -207,6 +225,8 @@ export async function getWeeklyRecap(
       sets: previous.sets,
       volumeKg: previous.volumeKg,
       trainingMin: previous.trainingMin,
+      strengthSessions: previous.strengthSessions,
+      cardioSessions: previous.cardioSessions,
     },
     setsByMuscle,
     weeklyTargets: ((goal?.volumeTargets as any)?.weeklySetTargets ?? null) as Record<string, number> | null,
@@ -221,6 +241,7 @@ export async function getWeeklyRecap(
       weeklyFrequency,
       trainingDays,
       met: weeklyFrequency != null ? trainingDays >= weeklyFrequency : null,
+      cardioCountsAsTraining: cardioCounts,
     },
   };
 }

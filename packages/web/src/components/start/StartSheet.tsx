@@ -5,6 +5,9 @@ import { useUnits } from '@/lib/use-units';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Play, Sparkles, ScanLine, ChevronRight, RotateCcw } from 'lucide-react';
+import { WorkoutPreview } from '@/components/start/WorkoutPreview';
+import { AiGenerateStep, ImportStep } from '@/components/start/AiSteps';
+import { draftEmpty, draftFromProgramDay, draftFromWorkout, type Draft } from '@/lib/workout-draft';
 import { Sheet } from '@/components/ui/Sheet';
 import { Spinner } from '@/components/ui/Spinner';
 import { apiFetch } from '@/lib/api-client';
@@ -19,8 +22,10 @@ const TEMPLATES: WorkoutType[] = ['PUSH', 'PULL', 'LEGS', 'FULL_BODY', 'UPPER', 
 
 interface StartSheetValue {
   open: () => void;
+  /** Open straight on the preview of a draft — Up Next, a program day. */
+  openPreview: (draft: Draft) => void;
 }
-const StartSheetContext = createContext<StartSheetValue>({ open: () => {} });
+const StartSheetContext = createContext<StartSheetValue>({ open: () => {}, openPreview: () => {} });
 
 /** Open the Start sheet from anywhere — the tab bar, Today's empty state. */
 export function useStartSheet() {
@@ -34,6 +39,11 @@ function shortDate(iso: string) {
 
 function exerciseCount(w: Workout) {
   return new Set((w.sets ?? []).map((s) => s.exerciseId)).size;
+}
+
+/** "1 exercise", "4 exercises" — Round 2 found "1 exercises" on the sheet. */
+export function exercisesLabel(n: number) {
+  return `${n} ${n === 1 ? 'exercise' : 'exercises'}`;
 }
 
 /** Shared queries for "what could I start right now" — the sheet and Today use the same. */
@@ -66,15 +76,20 @@ export function useStartOptions(enabled = true) {
     );
     const planToday = schedule?.today && !loggedFromProgramToday ? schedule.today : undefined;
 
-    // The most recent FINISHED session of each type, newest first.
-    const seen = new Set<string>();
-    const repeat: Workout[] = [];
-    for (const w of [...workouts].sort((a, b) => String(b.logDate).localeCompare(String(a.logDate)))) {
-      if (!w.completedAt || w.source === 'HEALTHKIT' || exerciseCount(w) === 0) continue;
-      if (seen.has(w.workoutType)) continue;
-      seen.add(w.workoutType);
-      repeat.push(w);
+    // The most recent FINISHED session of each type, newest first — but a
+    // real one: a quick one-exercise Push should not become the Push template
+    // (Round 2, E). Prefer the latest with 3+ exercises; fall back to the
+    // latest at all when a type has nothing that size.
+    const finishedSorted = [...workouts]
+      .filter((w) => w.completedAt && w.source !== 'HEALTHKIT' && exerciseCount(w) > 0)
+      .sort((a, b) => String(b.logDate).localeCompare(String(a.logDate)));
+    const pickByType = new Map<string, Workout>();
+    for (const w of finishedSorted) {
+      const cur = pickByType.get(w.workoutType);
+      if (!cur) pickByType.set(w.workoutType, w);
+      else if (exerciseCount(cur) < 3 && exerciseCount(w) >= 3) pickByType.set(w.workoutType, w);
     }
+    const repeat = [...pickByType.values()].sort((a, b) => String(b.logDate).localeCompare(String(a.logDate)));
     return {
       program: p,
       schedule,
@@ -124,14 +139,33 @@ export function useStartPlanToday() {
 
 export function StartSheetProvider({ children }: { children: ReactNode }) {
   const [isOpen, setOpen] = useState(false);
-  const value = useMemo(() => ({ open: () => setOpen(true) }), []);
+  const [step, setStep] = useState<Step>({ kind: 'list' });
+  const value = useMemo(
+    () => ({
+      open: () => {
+        setStep({ kind: 'list' });
+        setOpen(true);
+      },
+      openPreview: (draft: Draft) => {
+        setStep({ kind: 'preview', draft });
+        setOpen(true);
+      },
+    }),
+    [],
+  );
   return (
     <StartSheetContext.Provider value={value}>
       {children}
-      <StartSheet open={isOpen} onClose={() => setOpen(false)} />
+      <StartSheet open={isOpen} step={step} setStep={setStep} onClose={() => setOpen(false)} />
     </StartSheetContext.Provider>
   );
 }
+
+type Step =
+  | { kind: 'list' }
+  | { kind: 'preview'; draft: Draft; fromList?: boolean }
+  | { kind: 'ai' }
+  | { kind: 'import' };
 
 /**
  * Everything that begins a workout, behind the centre tab.
@@ -142,18 +176,67 @@ export function StartSheetProvider({ children }: { children: ReactNode }) {
  * Every Quick Start tap used to create a real row, so browsing left empty
  * workouts behind.
  */
-function StartSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+function StartSheet({
+  open,
+  onClose,
+  step,
+  setStep,
+}: {
+  open: boolean;
+  onClose: () => void;
+  step: Step;
+  setStep: (s: Step) => void;
+}) {
   const router = useRouter();
   const opts = useStartOptions(open);
-  const startPlan = useStartPlanToday();
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  const today = todayString();
 
   const go = (href: string) => {
     onClose();
     router.push(href);
   };
+  const preview = (draft: Draft) => setStep({ kind: 'preview', draft, fromList: true });
+
+  /** Repeat last / a template: load the source workout, then preview it. */
+  async function previewFrom(source: Workout | undefined, type: WorkoutType) {
+    if (!source) {
+      preview(draftEmpty(type, today));
+      return;
+    }
+    setLoadingId(source.id + type);
+    try {
+      const full = await apiFetch<{ data: Workout }>(`/workouts/${source.id}`);
+      preview(draftFromWorkout(full.data, today));
+    } catch {
+      preview(draftEmpty(type, today));
+    } finally {
+      setLoadingId(null);
+    }
+  }
+
+  const title =
+    step.kind === 'preview' ? step.draft.title
+    : step.kind === 'ai' ? 'AI generate'
+    : step.kind === 'import' ? 'Import a screenshot'
+    : 'Start a workout';
+  const back = step.kind !== 'list' && (step.kind !== 'preview' || step.fromList) ? () => setStep({ kind: 'list' }) : undefined;
 
   return (
-    <Sheet open={open} onClose={onClose} title="Start a workout">
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={title}
+      onBack={back}
+      detents={step.kind === 'preview' ? ['full'] : undefined}
+    >
+      {step.kind === 'preview' ? (
+        <WorkoutPreview key={step.draft.title + step.draft.exercises.length} initial={step.draft} onDone={onClose} />
+      ) : step.kind === 'ai' ? (
+        <AiGenerateStep onDraft={preview} />
+      ) : step.kind === 'import' ? (
+        <ImportStep onDraft={preview} />
+      ) : (
       <div className="space-y-5 pt-1">
         {opts.isLoading ? (
           <div className="flex justify-center py-6"><Spinner /></div>
@@ -171,7 +254,7 @@ function StartSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
                 Today · {opts.openToday.name ?? WORKOUT_TYPE_LABELS[opts.openToday.workoutType]}
               </span>
               <span className="block text-sm text-gray-500 dark:text-gray-400">
-                {exerciseCount(opts.openToday)} exercises · already on today
+                {exercisesLabel(exerciseCount(opts.openToday))} · already on today
               </span>
             </span>
             <span className="text-xs font-bold uppercase tracking-wider text-indigo-500 dark:text-indigo-300">Open</span>
@@ -179,26 +262,21 @@ function StartSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
         ) : opts.planToday && opts.program && opts.schedule ? (
           <button
             type="button"
-            disabled={startPlan.isPending}
-            onClick={() =>
-              startPlan.mutate({ program: opts.program!, weekNumber: opts.schedule!.currentWeek, day: opts.planToday! })
-            }
-            className="glass flex w-full items-center gap-3 rounded-[22px] p-3 text-left disabled:opacity-70"
+            onClick={() => preview(draftFromProgramDay(opts.program!, opts.schedule!.currentWeek, opts.planToday!, today))}
+            className="glass flex w-full items-center gap-3 rounded-[22px] p-3 text-left"
           >
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-indigo-400 to-indigo-600 text-white accent-glow">
-              {startPlan.isPending ? <Spinner className="h-5 w-5 border-white border-t-transparent" /> : <Play className="h-5 w-5 fill-current" />}
+              <Play className="h-5 w-5 fill-current" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold">
                 Today’s plan · {WORKOUT_TYPE_LABELS[opts.planToday.workoutType]}
               </span>
               <span className="block truncate text-sm text-gray-500 dark:text-gray-400">
-                {opts.planToday.focus} · {opts.planToday.exercises.length} exercises
+                {opts.planToday.focus} · {exercisesLabel(opts.planToday.exercises.length)}
               </span>
             </span>
-            <span className="text-xs font-bold uppercase tracking-wider text-indigo-500 dark:text-indigo-300">
-              {startPlan.isPending ? 'Building…' : 'Start'}
-            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-gray-400" />
           </button>
         ) : null}
 
@@ -206,17 +284,18 @@ function StartSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
           <section>
             <h3 className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-gray-500">Repeat last</h3>
             <div className="divide-y divide-gray-200/70 overflow-hidden rounded-[20px] border border-gray-200/70 bg-white dark:divide-white/[0.06] dark:border-white/[0.07] dark:bg-gray-900">
-              {opts.repeat.map((w) => (
+              {opts.repeat.slice(0, 4).map((w) => (
                 <button
                   key={w.id}
                   type="button"
-                  onClick={() => go(`/workouts/new?from=${w.id}`)}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-white/[0.03]"
+                  disabled={loadingId != null}
+                  onClick={() => previewFrom(w, w.workoutType)}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 disabled:opacity-60 dark:hover:bg-white/[0.03]"
                 >
-                  <RotateCcw className="h-4 w-4 shrink-0 text-gray-400" />
+                  {loadingId === w.id + w.workoutType ? <Spinner className="h-4 w-4" /> : <RotateCcw className="h-4 w-4 shrink-0 text-gray-400" />}
                   <span className="min-w-0 flex-1 truncate">
                     <span className="font-semibold">{w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}</span>
-                    <span className="text-gray-500 dark:text-gray-400"> · {exerciseCount(w)} exercises</span>
+                    <span className="text-gray-500 dark:text-gray-400"> · {exercisesLabel(exerciseCount(w))}</span>
                   </span>
                   <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">{shortDate(String(w.logDate))}</span>
                   <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" />
@@ -233,10 +312,11 @@ function StartSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
               <button
                 key={t}
                 type="button"
-                onClick={() => go(`/workouts/new?type=${t}`)}
-                className="glass rounded-full px-4 py-2 text-sm font-semibold"
+                disabled={loadingId != null}
+                onClick={() => previewFrom(t === 'CUSTOM' ? undefined : opts.lastByType.get(t), t)}
+                className="glass rounded-full px-4 py-2 text-sm font-semibold disabled:opacity-60"
               >
-                {WORKOUT_TYPE_LABELS[t]}
+                {loadingId?.endsWith(t) ? '…' : WORKOUT_TYPE_LABELS[t]}
               </button>
             ))}
           </div>
@@ -245,7 +325,7 @@ function StartSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
         <div className="grid grid-cols-2 gap-2 pb-1">
           <button
             type="button"
-            onClick={() => go('/plan/calendar?mode=ai')}
+            onClick={() => setStep({ kind: 'ai' })}
             className="glass flex items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-semibold"
           >
             <Sparkles className="h-4 w-4 text-indigo-400" aria-hidden />
@@ -253,7 +333,7 @@ function StartSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
           </button>
           <button
             type="button"
-            onClick={() => go('/plan/calendar?mode=import')}
+            onClick={() => setStep({ kind: 'import' })}
             className="glass flex items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-semibold"
           >
             <ScanLine className="h-4 w-4 text-indigo-400" aria-hidden />
@@ -261,6 +341,7 @@ function StartSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
           </button>
         </div>
       </div>
+      )}
     </Sheet>
   );
 }

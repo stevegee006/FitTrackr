@@ -39,7 +39,7 @@ export function WorkoutCard({ workout }: WorkoutCardProps) {
               {workout.name ?? label}
             </p>
             <span
-              className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0"
+              className="text-xs font-medium px-2 py-0.5 rounded-full shrink-0"
               style={{ backgroundColor: color + '20', color }}
             >
               {label}
@@ -72,7 +72,7 @@ export function WorkoutCard({ workout }: WorkoutCardProps) {
               {[...muscles].slice(0, 4).map((m) => (
                 <span
                   key={m}
-                  className="text-[9px] px-1.5 py-0.5 rounded-full font-medium"
+                  className="text-xs px-1.5 py-0.5 rounded-full font-medium"
                   style={{
                     backgroundColor: (MUSCLE_GROUP_COLORS as any)[m!] + '20',
                     color: (MUSCLE_GROUP_COLORS as any)[m!],

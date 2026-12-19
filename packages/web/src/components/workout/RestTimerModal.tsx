@@ -33,7 +33,7 @@ export function RestTimerModal() {
   const progress = total > 0 ? Math.min(1, remaining / total) : 0;
 
   return (
-    <Sheet open onClose={minimize} ariaLabel="Rest timer">
+    <Sheet open onClose={minimize} ariaLabel="Rest timer" detents={['half', 'full']}>
       <div className="space-y-5 pb-2">
         <div className="flex items-center">
           {/* Minimise. The rest keeps running as a floating pill, so this is a

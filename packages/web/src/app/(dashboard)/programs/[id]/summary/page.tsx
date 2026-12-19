@@ -92,11 +92,10 @@ export default function ProgramSummaryPage() {
 
       {noData ? (
         <Card className="py-8 text-center space-y-2">
-          <p className="font-semibold text-gray-700 dark:text-gray-200">No sessions logged against this program</p>
+          <p className="font-semibold text-gray-700 dark:text-gray-200">Nothing logged yet</p>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Workouts are linked to a program when you start them with the{' '}
-            <span className="font-medium">Start Workout</span> button on a program day. Sessions
-            logged before that link existed, or started from the Workouts tab, won&apos;t appear here.
+            Finish a session on one of this program’s days — from Up Next, the Start sheet or the
+            program itself — and it shows up here.
           </p>
         </Card>
       ) : (
@@ -136,7 +135,7 @@ export default function ProgramSummaryPage() {
               ].map((t) => (
                 <div key={t.label}>
                   <p className="text-xl font-bold text-gray-900 dark:text-white">{t.value}</p>
-                  <p className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.label}</p>
+                  <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.label}</p>
                 </div>
               ))}
             </div>
@@ -178,7 +177,7 @@ export default function ProgramSummaryPage() {
                   <div key={ex.exerciseId} className="flex items-center justify-between gap-3 px-4 py-2.5">
                     <div className="min-w-0">
                       <p className="text-sm font-medium truncate">{ex.name}</p>
-                      <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                      <p className="text-xs text-gray-400 dark:text-gray-500">
                         {ex.sessions} {ex.sessions === 1 ? 'session' : 'sessions'} · {ex.sets} sets · {vol(ex.volumeKg)} {unit}
                       </p>
                     </div>
@@ -237,7 +236,7 @@ function Change({ value, format }: { value: number | null; format: (v: number) =
       ? 'text-emerald-600 dark:text-emerald-400'
       : 'text-red-500 dark:text-red-400';
   return (
-    <span className={`inline-flex items-center gap-0.5 text-[11px] font-semibold ${tone}`}>
+    <span className={`inline-flex items-center gap-0.5 text-xs font-semibold ${tone}`}>
       <Icon className="h-3 w-3" />
       {flat ? 'no change' : format(value)}
     </span>

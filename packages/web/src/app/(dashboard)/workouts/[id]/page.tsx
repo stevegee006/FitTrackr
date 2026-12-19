@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { useParams, useRouter } from 'next/navigation';
@@ -18,33 +19,21 @@ import {
 import { DurationEditModal, MAX_DURATION_MIN } from '@/components/workout/DurationEditModal';
 import { markCelebrate } from '@/components/workout/CelebrationBurst';
 import { ExerciseSearchForm } from '@/components/exercise/ExerciseSearchForm';
+import { AddExerciseSheet } from '@/components/workout/AddExerciseSheet';
 import { ProgressiveOverloadPanel } from '@/components/workout/ProgressiveOverloadPanel';
 import { WORKOUT_TYPE_LABELS, MUSCLE_GROUP_COLORS } from '@fittrackr/shared';
 import type { Workout, WorkoutSet, Exercise } from '@fittrackr/shared';
 import { useAuth } from '@/providers/AuthProvider';
 import { useFeedback } from '@/providers/FeedbackProvider';
+import { useDeleteWorkout } from '@/lib/use-delete-workout';
+import { SwipeRow } from '@/components/ui/SwipeRow';
+import { SwipeHint } from '@/components/workout/SwipeHint';
 import { parseDateLocal, formatDuration } from '@/lib/utils';
 import { ChevronLeft, ChevronDown, ChevronRight, Plus, Trash2, Timer, Sparkles, Check, Flame, Pause, Play, Flag, Link2, Unlink2, ArrowUp, ArrowDown,  BarChart3, StickyNote, Ruler, Repeat, MoreHorizontal, Clock, Type } from 'lucide-react';
 import Link from 'next/link';
 
 // ─── Delete confirmation modal ────────────────────────────────────────────────
 
-function DeleteConfirmModal({ onConfirm, onCancel, isPending }: { onConfirm: () => void; onCancel: () => void; isPending: boolean }) {
-  return (
-    <Sheet open onClose={onCancel} title="Delete this workout?" description="Every set in it is removed. This can’t be undone.">
-      <div className="flex flex-col gap-2 pb-2 pt-1">
-        <button type="button" onClick={onConfirm} disabled={isPending}
-          className="w-full rounded-2xl bg-rose-600 py-3.5 font-bold text-white disabled:opacity-40 dark:bg-rose-500">
-          {isPending ? 'Deleting…' : 'Delete workout'}
-        </button>
-        <button type="button" onClick={onCancel}
-          className="w-full rounded-2xl py-3.5 font-semibold text-gray-600 dark:text-gray-300">
-          Cancel
-        </button>
-      </div>
-    </Sheet>
-  );
-}
 
 /** One row in a ••• sheet. */
 function MenuRow({ icon, label, onClick, destructive }: {
@@ -121,7 +110,12 @@ interface ExercisePref {
 export default function WorkoutDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { toast, confirm } = useFeedback();
+  const { toast, confirm, undoable } = useFeedback();
+  const deleteWorkout = useDeleteWorkout();
+  // Deletes waiting out their Undo window (Round 2, B.3): hidden at once,
+  // removed on the server only when the toast closes without Undo.
+  const [hiddenSetIds, setHiddenSetIds] = useState<ReadonlySet<string>>(new Set());
+  const [hiddenExerciseIds, setHiddenExerciseIds] = useState<ReadonlySet<string>>(new Set());
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [showExerciseSearch, setShowExerciseSearch] = useState(false);
@@ -145,7 +139,6 @@ export default function WorkoutDetailPage() {
   // Removing every set of an exercise is not undoable, so it is confirmed —
   // an in-page bar rather than window.confirm, which on iOS steals focus and
   // has fired accidentally from a mis-tap on the collapsing header.
-  const [confirmDeleteExerciseId, setConfirmDeleteExerciseId] = useState<string | null>(null);
   /** Which exercise's ••• sheet is open. */
   const [exerciseMenuId, setExerciseMenuId] = useState<string | null>(null);
   const [showWorkoutMenu, setShowWorkoutMenu] = useState(false);
@@ -213,7 +206,6 @@ export default function WorkoutDetailPage() {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedExercise, setSelectedExercise] = useState<Exercise | null>(null);
   const [editingRepRange, setEditingRepRange] = useState<Map<string, boolean>>(new Map());
   const [repRangeEdits, setRepRangeEdits] = useState<Record<string, { min: string; max: string }>>({});
@@ -253,7 +245,14 @@ export default function WorkoutDetailPage() {
     enabled: exerciseIds.length > 0,
   });
 
-  const workout = data?.data;
+  const rawWorkout = data?.data;
+  const workout = useMemo(() => {
+    if (!rawWorkout || (hiddenSetIds.size === 0 && hiddenExerciseIds.size === 0)) return rawWorkout;
+    return {
+      ...rawWorkout,
+      sets: (rawWorkout.sets ?? []).filter((x) => !hiddenSetIds.has(x.id) && !hiddenExerciseIds.has(x.exerciseId)),
+    };
+  }, [rawWorkout, hiddenSetIds, hiddenExerciseIds]);
   // Set by Finish Workout (migration 0009). Workouts logged before that read as
   // open, so an old session still offers Start/Finish — finishing one stamps it.
   const isFinished = workout?.completedAt != null;
@@ -423,43 +422,58 @@ export default function WorkoutDetailPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['workout', id] }),
   });
 
-  /**
-   * Delete, with Undo. The record is not deleted for six seconds: the page
-   * leaves for Today at once and the toast offers Undo, which simply cancels
-   * the request. If the app is closed inside the window, nothing is lost —
-   * the failure mode is a workout that survives, never one that vanishes.
-   */
-  const deleteMutation = useMutation({
-    mutationFn: async () => {
-      const name = workout?.name ?? (workout ? WORKOUT_TYPE_LABELS[workout.workoutType] : 'Workout');
-      let undone = false;
-      toast({
-        message: `${name} deleted`,
-        action: { label: 'Undo', onClick: () => { undone = true; } },
-        duration: 6000,
+  /** Delete with Undo, no confirm (B.3). Leaves for Today at once; the hook
+   *  hides the workout from every list until the Undo window closes. */
+  const handleDeleteWorkout = () => {
+    if (!workout) return;
+    deleteWorkout(workout);
+    sessionOverRef.current = true;
+    clearTimerState();
+    // A deleted workout must not survive as a dock pill pointing at a 404.
+    stopRest();
+    setSession(null);
+    void endWorkoutActivity();
+    void stopWatchWorkout();
+    router.replace('/dashboard');
+  };
+
+  /** Remove an exercise and its sets, with Undo. */
+  const removeExercise = (exerciseId: string, name: string) => {
+    setHiddenExerciseIds((prev) => new Set(prev).add(exerciseId));
+    const unhide = () =>
+      setHiddenExerciseIds((prev) => {
+        const n = new Set(prev);
+        n.delete(exerciseId);
+        return n;
       });
-      const qc = queryClient;
-      setTimeout(() => {
-        if (undone) return;
-        apiFetch(`/workouts/${id}`, { method: 'DELETE' })
-          .then(() => {
-            qc.invalidateQueries({ queryKey: ['workouts'] });
-            qc.invalidateQueries({ queryKey: ['workout-volume'] });
-          })
-          .catch(() => toast({ message: 'Could not delete the workout.', tone: 'error' }));
-      }, 6200);
-    },
-    onSuccess: () => {
-      sessionOverRef.current = true;
-      clearTimerState();
-      // A deleted workout must not survive as a dock pill pointing at a 404.
-      stopRest();
-      setSession(null);
-      void endWorkoutActivity();
-      void stopWatchWorkout();
-      router.replace('/dashboard');
-    },
-  });
+    undoable({
+      message: `${name} removed`,
+      onCommit: () => deleteExerciseMutation.mutateAsync(exerciseId).finally(unhide),
+      onUndo: unhide,
+    });
+  };
+
+  /** Delete one set, with Undo — including the last set of an exercise, which
+   *  takes the exercise with it (it exists only through its sets). */
+  const removeSet = (setRow: WorkoutSet, exerciseName: string, isLast: boolean) => {
+    setHiddenSetIds((prev) => new Set(prev).add(setRow.id));
+    const unhide = () =>
+      setHiddenSetIds((prev) => {
+        const n = new Set(prev);
+        n.delete(setRow.id);
+        return n;
+      });
+    undoable({
+      message: isLast ? `${exerciseName} removed (last set deleted)` : 'Set deleted',
+      onCommit: () =>
+        apiFetch(`/workouts/${id}/sets/${setRow.id}`, { method: 'DELETE' })
+          .catch(() => toast({ message: 'Could not delete that set.', tone: 'error' }))
+          .finally(() => {
+            void queryClient.invalidateQueries({ queryKey: ['workout', id] }).then(unhide);
+          }),
+      onUndo: unhide,
+    });
+  };
 
   // MUST stay above the `if (isLoading) return` guards below — a hook declared
   // after an early return runs conditionally and throws React error #310
@@ -792,8 +806,10 @@ export default function WorkoutDetailPage() {
     if (watchReminderEnabled()) {
       toast({
         message: 'Start your watch workout too',
+        duration: 4000,
         action: {
           label: 'Don’t remind me',
+          quiet: true,
           onClick: () => { try { localStorage.setItem(WATCH_REMINDER_KEY, 'off'); } catch { /* ignore */ } },
         },
       });
@@ -1200,9 +1216,18 @@ export default function WorkoutDetailPage() {
             the name wrapped to four lines, the pill wrapped mid-word to
             "8-12 / reps", and the set count disappeared behind the trash. The
             name now owns its own row and the controls wrap freely below it. */}
+        {/* Swipe left: Swap · Remove (Round 2, C). Both are also on the row —
+            Swap as a chip, Remove in the ••• sheet. */}
+        <SwipeRow
+          disabled={isFinished}
+          left={[
+            { label: 'Swap', icon: <Repeat className="h-4 w-4" />, tone: 'accent', onClick: () => { setSwitchError(null); setSwitchingExerciseId(exerciseId); } },
+            { label: 'Remove', icon: <Trash2 className="h-4 w-4" />, tone: 'destructive', onClick: () => removeExercise(exerciseId, exerciseName) },
+          ]}
+        >
         <div
           className={`px-3 py-2 border-b border-gray-100 dark:border-gray-800 ${collapseKey ? 'cursor-pointer' : ''}`}
-          style={{ borderLeftColor: (MUSCLE_GROUP_COLORS as any)[primaryMuscle], borderLeftWidth: 3 }}
+          style={{ borderLeftColor: (MUSCLE_GROUP_COLORS as any)[primaryMuscle], borderLeftWidth: 3, background: 'var(--surface)' }}
           onClick={collapseKey ? () => toggleCollapse(collapseKey, [exerciseId]) : undefined}
         >
           <div className="flex items-center gap-2">
@@ -1293,16 +1318,16 @@ export default function WorkoutDetailPage() {
               </button>
 
               {isCardio && (
-                <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-300">Cardio</span>
+                <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-600 dark:text-sky-300">Cardio</span>
               )}
               {tracksDistance && !isCardio && (
-                <span className="rounded-full bg-gray-500/15 px-2 py-0.5 text-[11px] font-semibold text-gray-600 dark:text-gray-300">+ distance</span>
+                <span className="rounded-full bg-gray-500/15 px-2 py-0.5 text-xs font-semibold text-gray-600 dark:text-gray-300">+ distance</span>
               )}
               {pref?.notes && (
                 <StickyNote className="h-3.5 w-3.5 text-warmup" aria-label="Has a note" />
               )}
 
-              <span className="ml-auto text-xs text-gray-500">{workingSets.length} sets</span>
+              <span className="ml-auto text-xs text-gray-500">{workingSets.length} {workingSets.length === 1 ? 'set' : 'sets'}</span>
               <button type="button"
                 onClick={e => { e.stopPropagation(); setExerciseMenuId(exerciseId); }}
                 aria-label={`More options for ${exerciseName}`}
@@ -1352,6 +1377,19 @@ export default function WorkoutDetailPage() {
                       }}
                     />
                   )}
+                  {groupId ? (
+                    <MenuRow
+                      icon={<Unlink2 className="h-4 w-4" />}
+                      label="Unlink superset"
+                      onClick={() => { setExerciseMenuId(null); deleteSupersetMutation.mutate(groupId); }}
+                    />
+                  ) : otherExerciseIds.length > 0 && (
+                    <MenuRow
+                      icon={<Link2 className="h-4 w-4" />}
+                      label="Superset with…"
+                      onClick={() => { setExerciseMenuId(null); setLinkingExerciseId(exerciseId); }}
+                    />
+                  )}
                   <MenuRow
                     icon={<StickyNote className="h-4 w-4" />}
                     label={pref?.notes ? 'Edit note' : 'Add a note'}
@@ -1365,7 +1403,7 @@ export default function WorkoutDetailPage() {
                     icon={<Trash2 className="h-4 w-4" />}
                     label="Remove exercise"
                     destructive
-                    onClick={() => { setExerciseMenuId(null); setConfirmDeleteExerciseId(exerciseId); }}
+                    onClick={() => { setExerciseMenuId(null); removeExercise(exerciseId, exerciseName); }}
                   />
                 </div>
               </Sheet>
@@ -1381,31 +1419,36 @@ export default function WorkoutDetailPage() {
             </p>
           )}
 
-          {switchingExerciseId === exerciseId && (
-            <div className="mt-2" onClick={e => e.stopPropagation()}>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1.5">
-                Move this exercise&rsquo;s {sets.length} {sets.length === 1 ? 'set' : 'sets'} to
-                another exercise. Reps, loads, RPE and order are kept.
-              </p>
-              {switchExerciseMutation.isPending ? (
-                <div className="flex items-center gap-2 py-3 text-sm text-gray-500"><Spinner /> Switching…</div>
-              ) : (
-                <ExerciseSearchForm
-                  placeholder="Switch to…"
-                  onSelect={(ex) => switchExerciseMutation.mutate({
-                    fromExerciseId: exerciseId,
-                    toExerciseId: ex.id,
-                  })}
-                />
-              )}
-              {switchError && <p className="mt-2 text-xs text-red-500">{switchError}</p>}
+          {/* Swap (Round 2, B.2): a half sheet, with Cancel, instead of an
+              inline panel that pushed the sets down. */}
+          <Sheet
+            open={switchingExerciseId === exerciseId}
+            onClose={() => setSwitchingExerciseId(null)}
+            title={`Swap ${exerciseName}`}
+            description={`Moves its ${sets.length} ${sets.length === 1 ? 'set' : 'sets'} to another exercise. Reps, loads, RPE and order are kept.`}
+            detents={['half', 'full']}
+            footer={
               <button type="button" onClick={() => setSwitchingExerciseId(null)}
-                className="mt-2 w-full rounded-xl py-2 text-sm font-semibold text-gray-600 hover:bg-black/5 dark:text-gray-300 dark:hover:bg-white/[0.06]">
+                className="w-full rounded-2xl py-3 text-sm font-semibold text-gray-600 hover:bg-black/5 dark:text-gray-300 dark:hover:bg-white/[0.06]">
                 Cancel
               </button>
-            </div>
-          )}
+            }
+          >
+            {switchExerciseMutation.isPending ? (
+              <div className="flex items-center gap-2 py-3 text-sm text-gray-500"><Spinner /> Switching…</div>
+            ) : (
+              <ExerciseSearchForm
+                placeholder="Swap to…"
+                onSelect={(ex) => switchExerciseMutation.mutate({
+                  fromExerciseId: exerciseId,
+                  toExerciseId: ex.id,
+                })}
+              />
+            )}
+            {switchError && <p className="mt-2 text-xs text-red-500">{switchError}</p>}
+          </Sheet>
         </div>
+        </SwipeRow>
 
         {/* The note itself. Shown, not hidden behind the icon: a cue you have to
             go looking for is a cue you will not read mid-set. */}
@@ -1458,29 +1501,6 @@ export default function WorkoutDetailPage() {
           </div>
         )}
 
-        {/* Deliberately outside the `!collapsed` branch: collapsing the card
-            while the confirm is open must not silently drop the prompt. */}
-        {confirmDeleteExerciseId === exerciseId && (
-          <div
-            className="flex items-center gap-2 px-3 py-2 bg-red-50 dark:bg-red-950/30 border-b border-red-100 dark:border-red-900"
-            onClick={e => e.stopPropagation()}
-          >
-            <p className="text-xs text-red-700 dark:text-red-300 flex-1 min-w-0">
-              Remove <span className="font-semibold">{exerciseName}</span> and its{' '}
-              {sets.length} {sets.length === 1 ? 'set' : 'sets'}?
-            </p>
-            <button type="button"
-              onClick={() => { setConfirmDeleteExerciseId(null); deleteExerciseMutation.mutate(exerciseId); }}
-              className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shrink-0">
-              Remove
-            </button>
-            <button type="button"
-              onClick={() => setConfirmDeleteExerciseId(null)}
-              className="px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 text-xs text-gray-600 dark:text-gray-300 shrink-0">
-              Cancel
-            </button>
-          </div>
-        )}
 
         {!collapsed && (
           <>
@@ -1497,6 +1517,7 @@ export default function WorkoutDetailPage() {
                   return (
                     <SetRow key={set.id} set={set} workoutId={id} setIndex={roundNumber} units={units}
                       onDeleted={() => queryClient.invalidateQueries({ queryKey: ['workout', id] })}
+                      onRequestDelete={() => removeSet(set, exerciseName, sets.length === 1)}
                       onSetLogged={() => handleSetLogged(set.exerciseId, roundNumber)}
                       isCardio={isCardio}
                       tracksDistance={tracksDistance}
@@ -1523,64 +1544,55 @@ export default function WorkoutDetailPage() {
                 <Flame className="h-3 w-3" /> Warmup ladder
               </button>
 
-              {/* Superset / unlink */}
-              {groupId ? (
-                <button type="button"
-                  onClick={() => deleteSupersetMutation.mutate(groupId)}
-                  disabled={deleteSupersetMutation.isPending}
-                  className="ml-auto text-xs text-orange-500 dark:text-orange-400 hover:text-orange-700 font-medium flex items-center gap-1">
-                  <Unlink2 className="h-3 w-3" /> Unlink
-                </button>
-              ) : (
-                <button type="button"
-                  onClick={() => setLinkingExerciseId(isLinking ? null : exerciseId)}
-                  className={`ml-auto text-xs font-medium flex items-center gap-1 transition-colors ${isLinking ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-400 hover:text-indigo-500'}`}>
-                  <Link2 className="h-3 w-3" />
-                  {isLinking ? 'Cancel' : 'Superset'}
-                </button>
-              )}
             </div>
 
-            {/* Link picker */}
-            {isLinking && otherExerciseIds.length > 0 && (
-              <div className="px-3 pb-3 space-y-1.5">
-                {/* What a superset DOES, said once where it is set up: the
-                    rest timer waits for the round, not each set. */}
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                  Alternate sets between the two. Rest starts after each round, not each set.
-                </p>
-                <p className="text-[11px] font-medium text-gray-500">Pair with:</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {otherExerciseIds.map((tid) => {
-                    const tSets = byExercise.get(tid) ?? [];
-                    const tName = tSets[0]?.exercise?.name ?? 'Exercise';
-                    return (
-                      <button key={tid} type="button"
-                        onClick={() => createSupersetMutation.mutate([exerciseId, tid])}
-                        disabled={createSupersetMutation.isPending}
-                        className="px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50 text-xs font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/50 transition-colors disabled:opacity-40">
-                        {tName}
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* Superset picker — opened from the ••• menu (Round 2: the
+                inline Superset link moved there). */}
+            <Sheet
+              open={isLinking}
+              onClose={() => setLinkingExerciseId(null)}
+              title={`Superset ${exerciseName} with…`}
+              description="Alternate sets between the two. Rest starts after each round, not each set."
+            >
+              <div className="space-y-1 pb-2">
+                {otherExerciseIds.map((tid) => {
+                  const tSets = byExercise.get(tid) ?? [];
+                  const tName = tSets[0]?.exercise?.name ?? 'Exercise';
+                  return (
+                    <MenuRow
+                      key={tid}
+                      icon={<Link2 className="h-4 w-4" />}
+                      label={tName}
+                      onClick={() => createSupersetMutation.mutate([exerciseId, tid])}
+                    />
+                  );
+                })}
               </div>
-            )}
+            </Sheet>
 
-            {/* AI panel */}
-            {showAiPanel === exerciseId && (
-              <div className="px-3 pb-3">
-                <ProgressiveOverloadPanel
-                  exerciseId={exerciseId}
-                  exerciseName={exerciseName}
-                  workoutId={id}
-                  units={units}
-                  repRangeMin={prefsQuery.data?.[exerciseId]?.repRangeMin}
-                  repRangeMax={prefsQuery.data?.[exerciseId]?.repRangeMax}
-                  onClose={() => setShowAiPanel(null)}
-                />
-              </div>
-            )}
+            {/* History + Suggest next step (Round 2, B.2): a half sheet. */}
+            <Sheet
+              open={showAiPanel === exerciseId}
+              onClose={() => setShowAiPanel(null)}
+              title={exerciseName}
+              description={
+                pref?.repRangeMin != null && pref?.repRangeMax != null
+                  ? `History · ${pref.repRangeMin}–${pref.repRangeMax} reps target`
+                  : 'History'
+              }
+              detents={['half', 'full']}
+            >
+              <ProgressiveOverloadPanel
+                bare
+                exerciseId={exerciseId}
+                exerciseName={exerciseName}
+                workoutId={id}
+                units={units}
+                repRangeMin={prefsQuery.data?.[exerciseId]?.repRangeMin}
+                repRangeMax={prefsQuery.data?.[exerciseId]?.repRangeMax}
+                onClose={() => setShowAiPanel(null)}
+              />
+            </Sheet>
           </>
         )}
       </div>
@@ -1611,14 +1623,6 @@ export default function WorkoutDetailPage() {
       {/* The rest countdown is rendered by SessionDock in the layout, so that
           navigating away leaves it running. Opened via `openRestTimer`. */}
 
-      {/* Delete confirmation modal */}
-      {showDeleteModal && (
-        <DeleteConfirmModal
-          onConfirm={() => { setShowDeleteModal(false); deleteMutation.mutate(); }}
-          onCancel={() => setShowDeleteModal(false)}
-          isPending={deleteMutation.isPending}
-        />
-      )}
 
       <div className="space-y-4">
         {/* Header: title, the clock as a glass pill, and one ••• menu.
@@ -1646,7 +1650,7 @@ export default function WorkoutDetailPage() {
                   ? 'Today'
                   : parseDateLocal(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
                 return allWorking.length > 0
-                  ? `${dateLabel} · ${doneCount} of ${allWorking.length} sets`
+                  ? `${dateLabel} · ${doneCount} of ${allWorking.length} ${allWorking.length === 1 ? 'set' : 'sets'}`
                   : dateLabel;
               })()}
             </p>
@@ -1692,7 +1696,7 @@ export default function WorkoutDetailPage() {
                 onClick={() => { setShowWorkoutMenu(false); router.push(`/workouts/${id}/summary`); }} />
             )}
             <MenuRow icon={<Trash2 className="h-4 w-4" />} label="Delete workout" destructive
-              onClick={() => { setShowWorkoutMenu(false); setShowDeleteModal(true); }} />
+              onClick={() => { setShowWorkoutMenu(false); handleDeleteWorkout(); }} />
           </div>
         </Sheet>
 
@@ -1764,6 +1768,7 @@ export default function WorkoutDetailPage() {
           </Card>
         ) : (
           <div className="space-y-3">
+            {!isFinished && <SwipeHint />}
             {slots.map((slot, slotIdx) => {
               // Shared move buttons
               const MoveButtons = () => (
@@ -1809,16 +1814,16 @@ export default function WorkoutDetailPage() {
                       : <ChevronDown className="h-3.5 w-3.5 shrink-0" style={{ color: color.border }} />
                     }
                     <Link2 className="h-3 w-3" style={{ color: color.border }} />
-                    <span className={`text-[11px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ${color.badge}`}>
+                    <span className={`text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ${color.badge}`}>
                       {label}
                     </span>
                     {groupCollapsed ? (
                       groupComplete
                         ? <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1 ml-auto mr-1"><Check className="h-3 w-3" />Done</span>
-                        : <span className="text-[11px] text-gray-500 dark:text-gray-400 ml-auto mr-1">{slot.exerciseIds.length} exercises</span>
+                        : <span className="text-xs text-gray-500 dark:text-gray-400 ml-auto mr-1">{slot.exerciseIds.length} {slot.exerciseIds.length === 1 ? 'exercise' : 'exercises'}</span>
                     ) : (
-                      <span className="text-[11px] text-gray-500 dark:text-gray-400 ml-auto mr-1">
-                        {slot.exerciseIds.length} exercises · alternate with no rest
+                      <span className="text-xs text-gray-500 dark:text-gray-400 ml-auto mr-1">
+                        {slot.exerciseIds.length} {slot.exerciseIds.length === 1 ? 'exercise' : 'exercises'} · alternate with no rest
                       </span>
                     )}
                     <MoveButtons />
@@ -1864,38 +1869,27 @@ export default function WorkoutDetailPage() {
           </div>
         )}
 
-        {/* Add exercise */}
-        {showExerciseSearch ? (
-          <Card>
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-semibold">Add Exercise</p>
-              <button type="button" onClick={() => setShowExerciseSearch(false)} className="text-xs text-gray-500">Cancel</button>
-            </div>
-            {addExerciseMutation.isPending ? (
-              <div className="flex items-center justify-center gap-2 py-6 text-sm text-gray-500 dark:text-gray-400">
-                <Spinner />
-                Adding sets from last time…
-              </div>
-            ) : (
-              <ExerciseSearchForm
-                onSelect={(ex) => {
-                  setAddExerciseError(null);
-                  setSelectedExercise(ex);
-                  addExerciseMutation.mutate(ex.id);
-                }}
-              />
-            )}
-            {addExerciseError && (
-              <p className="mt-2 text-xs text-red-500">{addExerciseError}</p>
-            )}
-          </Card>
-        ) : (
+        {/* Add exercise — a sheet now (Round 2, B.2), not an inline panel. */}
+        {!isFinished && (
           <button type="button" onClick={() => setShowExerciseSearch(true)}
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 transition-all">
+            className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-indigo-300/70 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-300 hover:border-indigo-500 transition-colors">
             <Plus className="h-4 w-4" />
-            <span className="text-sm font-medium">Add Exercise</span>
+            <span className="text-sm font-medium">Add exercise</span>
           </button>
         )}
+        <AddExerciseSheet
+          open={showExerciseSearch}
+          onClose={() => setShowExerciseSearch(false)}
+          workoutType={workout.workoutType}
+          excludeIds={exerciseIds}
+          pending={addExerciseMutation.isPending}
+          error={addExerciseError}
+          onSelect={(ex) => {
+            setAddExerciseError(null);
+            setSelectedExercise(ex);
+            addExerciseMutation.mutate(ex.id);
+          }}
+        />
 
         {/* Bottom bar */}
         <div className="flex items-center justify-end gap-2 pt-2 pb-4">
@@ -1920,25 +1914,47 @@ export default function WorkoutDetailPage() {
               </button>
             </div>
           </Sheet>
-          {isFinished ? (
+          {isFinished && (
             <Link href={`/workouts/${id}/summary`}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-sm font-semibold transition-all shadow-lg shadow-indigo-500/20">
               <BarChart3 className="h-4 w-4" />
               View Summary
             </Link>
-          ) : (
-            // Hidden before Start on today's session — the Start button above
-            // is the one action. A session on another day was never "started"
-            // in this browser and is finished (marked done) directly.
-            (workoutStarted || !isTodaySession) && (
-              <button type="button" onClick={requestFinish} disabled={finishMutation.isPending}
-                className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-gradient-to-b from-indigo-400 to-indigo-600 accent-glow active:scale-[0.98] text-white font-bold transition-transform disabled:opacity-40">
-                <Flag className="h-4 w-4" />
-                {workoutStarted ? `Finish · ${durationDisplay}` : 'Mark as done'}
-              </button>
-            )
           )}
         </div>
+
+        {/* Focus-mode dock (Round 2, A.4). The tab bar is hidden while this
+            session is on screen; this is the one bottom layer, and the rest
+            bar replaces it while resting. Hidden before Start on today's
+            session — the Start button in the header is the one action then. A
+            session on another day was never "started" here and is marked done
+            directly. */}
+        {!isFinished && !restActivity && (workoutStarted || !isTodaySession) && createPortal(
+          <div
+            className="ft-chrome pointer-events-none fixed inset-x-0 px-3"
+            style={{ bottom: 'var(--dock-bottom)', transform: 'translateZ(0)', zIndex: 'var(--z-chrome)' }}
+          >
+            <div className="glass-chrome pointer-events-auto mx-auto flex max-w-lg items-center gap-2 rounded-full p-1.5" style={{ height: 'var(--dock-h)' }}>
+              <button
+                type="button"
+                onClick={() => setShowExerciseSearch(true)}
+                className="flex h-full items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-gray-700 hover:bg-black/5 dark:text-gray-200 dark:hover:bg-white/10"
+              >
+                <Plus className="h-4 w-4" /> Exercise
+              </button>
+              <button
+                type="button"
+                onClick={requestFinish}
+                disabled={finishMutation.isPending}
+                className="ml-auto flex h-full items-center gap-2 rounded-full bg-gradient-to-b from-indigo-400 to-indigo-600 px-5 text-sm font-bold text-white accent-glow transition-transform active:scale-[0.98] disabled:opacity-40"
+              >
+                <Flag className="h-4 w-4" />
+                {workoutStarted ? <span className="tabular-nums">Finish · {durationDisplay}</span> : 'Mark as done'}
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
       </div>
     </>
   );

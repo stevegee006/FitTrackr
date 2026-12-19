@@ -1,7 +1,6 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import Link from 'next/link';
 import { useProfileDefaults } from '@/lib/use-profile-defaults';
 import { useState } from 'react';
 import { apiFetch } from '@/lib/api-client';
@@ -10,11 +9,49 @@ import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Spinner';
 import { MUSCLE_GROUP_LABELS, MUSCLE_GROUP_COLORS, TRAINING_GOAL_LABELS } from '@fittrackr/shared';
 import type { TrainingGoal, MuscleGroup } from '@fittrackr/shared';
-import { Sparkles, Target, CheckCircle, PowerOff, RotateCcw } from 'lucide-react';
+import { Sparkles, Target, CheckCircle, RotateCcw, Archive, Trash2, Pencil } from 'lucide-react';
+import { Sheet } from '@/components/ui/Sheet';
+import { SwipeRow } from '@/components/ui/SwipeRow';
+import { useFeedback } from '@/providers/FeedbackProvider';
+
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={active ? 'rounded-full bg-indigo-500 px-3 py-1.5 text-sm font-semibold text-white' : 'rounded-full bg-black/5 px-3 py-1.5 text-sm font-semibold dark:bg-white/[0.07]'}
+    >
+      {children}
+    </button>
+  );
+}
 
 export default function TrainingGoalsPage() {
   const queryClient = useQueryClient();
   const [showGenerator, setShowGenerator] = useState(false);
+  const [editingForm, setEditingForm] = useState(false);
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const { undoable, toast } = useFeedback();
+
+  /** Delete, the one way: gone at once, Undo for 6 s, then the DELETE. */
+  function remove(goal: TrainingGoal) {
+    setHidden((h) => new Set(h).add(goal.id));
+    undoable({
+      message: `${TRAINING_GOAL_LABELS[goal.primaryGoal]} targets deleted`,
+      onCommit: async () => {
+        try {
+          await apiFetch(`/training-goals/${goal.id}`, { method: 'DELETE' });
+        } catch {
+          toast({ message: 'Could not delete the targets.', tone: 'error' });
+        }
+        setHidden((h) => { const n = new Set(h); n.delete(goal.id); return n; });
+        queryClient.invalidateQueries({ queryKey: ['training-goals'] });
+        queryClient.invalidateQueries({ queryKey: ['training-goal-active'] });
+      },
+      onUndo: () => setHidden((h) => { const n = new Set(h); n.delete(goal.id); return n; }),
+    });
+  }
   const [form, setForm] = useState({
     primaryGoal: 'HYPERTROPHY',
     weeklyFrequency: 4,
@@ -66,7 +103,7 @@ export default function TrainingGoalsPage() {
     },
   });
 
-  const goals = data?.data ?? [];
+  const goals = (data?.data ?? []).filter((g) => !hidden.has(g.id));
   const active = goals.find((g) => g.isActive);
   const inactive = goals.filter((g) => !g.isActive);
 
@@ -78,71 +115,78 @@ export default function TrainingGoalsPage() {
             clicked, so a tour pointing at the form had nothing to highlight. */}
         <Button onClick={() => setShowGenerator(true)} className="gap-1.5" data-tutorial="training-goal-generator">
           <Sparkles className="h-4 w-4" />
-          Generate
+          New targets
         </Button>
       </div>
 
-      {showGenerator && (
-        <Card className="space-y-4">
-          <h2 className="font-semibold">Generate Volume Targets</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-medium text-gray-600 dark:text-gray-400 block mb-1">Primary Goal</label>
-              <select
-                value={form.primaryGoal}
-                onChange={(e) => setForm((f) => ({ ...f, primaryGoal: e.target.value }))}
-                className="w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm"
-              >
-                {Object.entries(TRAINING_GOAL_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
+      <Sheet
+        open={showGenerator}
+        onClose={() => setShowGenerator(false)}
+        title="New weekly targets"
+        detents={['half', 'full']}
+        footer={
+          <div className="space-y-2">
+            {generateMutation.isError && (
+              <p className="text-sm text-rose-500">Could not generate. Check your AI key in Settings.</p>
+            )}
+            <Button size="lg" className="w-full" isLoading={generateMutation.isPending} onClick={() => generateMutation.mutate()}>
+              {!generateMutation.isPending && <Sparkles className="h-4 w-4" />}
+              {generateMutation.isPending ? 'Generating…' : 'Generate targets'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4 pb-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-gray-500">
+              {fromProfile.goal || fromProfile.days ? 'From your profile' : 'About you'}
+            </h3>
+            <button type="button" onClick={() => setEditingForm((e) => !e)} className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-600 dark:text-indigo-300">
+              <Pencil className="h-3.5 w-3.5" /> {editingForm ? 'Done' : 'Edit'}
+            </button>
+          </div>
+          {!editingForm ? (
+            <div className="flex flex-wrap gap-2">
+              {[TRAINING_GOAL_LABELS[form.primaryGoal as keyof typeof TRAINING_GOAL_LABELS] ?? form.primaryGoal, `${form.weeklyFrequency} days a week`, form.experienceLevel.charAt(0) + form.experienceLevel.slice(1).toLowerCase()].map((t) => (
+                <span key={t} className="rounded-full bg-indigo-500/15 px-3 py-1.5 text-sm font-semibold text-indigo-700 dark:text-indigo-300">{t}</span>
+              ))}
             </div>
-            <div>
-              <label className="text-xs font-medium text-gray-600 dark:text-gray-400 block mb-1">Days/week</label>
-              <select
-                value={form.weeklyFrequency}
-                onChange={(e) => setForm((f) => ({ ...f, weeklyFrequency: parseInt(e.target.value) }))}
-                className="w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm"
-              >
-                {[2, 3, 4, 5, 6].map((d) => <option key={d} value={d}>{d} days</option>)}
-              </select>
-            </div>
-            <div className="col-span-2">
-              <label className="text-xs font-medium text-gray-600 dark:text-gray-400 block mb-1">Experience Level</label>
-              <div className="flex gap-2">
-                {['BEGINNER', 'INTERMEDIATE', 'ADVANCED'].map((level) => (
-                  <button
-                    key={level}
-                    type="button"
-                    onClick={() => setForm((f) => ({ ...f, experienceLevel: level }))}
-                    className={`flex-1 py-2 rounded-lg border text-xs font-medium transition-colors ${
-                      form.experienceLevel === level
-                        ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400'
-                        : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'
-                    }`}
-                  >
-                    {level.charAt(0) + level.slice(1).toLowerCase()}
-                  </button>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(TRAINING_GOAL_LABELS).map(([k, v]) => (
+                  <Chip key={k} active={form.primaryGoal === k} onClick={() => setForm((f) => ({ ...f, primaryGoal: k }))}>{v}</Chip>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {[2, 3, 4, 5, 6].map((d) => (
+                  <Chip key={d} active={form.weeklyFrequency === d} onClick={() => setForm((f) => ({ ...f, weeklyFrequency: d }))}>{d} days</Chip>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {['BEGINNER', 'INTERMEDIATE', 'ADVANCED'].map((l) => (
+                  <Chip key={l} active={form.experienceLevel === l} onClick={() => setForm((f) => ({ ...f, experienceLevel: l }))}>
+                    {l.charAt(0) + l.slice(1).toLowerCase()}
+                  </Chip>
                 ))}
               </div>
             </div>
-          </div>
-          <div className="flex gap-2">
-            <Button onClick={() => generateMutation.mutate()} disabled={generateMutation.isPending} className="flex-1 gap-2">
-              {generateMutation.isPending ? <Spinner /> : <Sparkles className="h-4 w-4" />}
-              {generateMutation.isPending ? 'Generating…' : 'Generate Targets'}
-            </Button>
-            <Button variant="outline" onClick={() => setShowGenerator(false)}>Cancel</Button>
-          </div>
-          {generateMutation.isError && (
-            <p className="text-sm text-red-500">Failed to generate. Check your AI API key in Settings.</p>
           )}
-        </Card>
-      )}
+          <p className="text-sm text-gray-500 dark:text-gray-400">Weekly working sets per muscle, set by the AI from your goal and schedule. Replaces your current targets.</p>
+        </div>
+      </Sheet>
 
       {isLoading ? (
         <div className="flex justify-center py-8"><Spinner /></div>
       ) : active ? (
-        <Card className="space-y-4">
+        <SwipeRow
+          className="rounded-[22px]"
+          left={[
+            { label: 'Archive', icon: <Archive className="h-4 w-4" />, tone: 'neutral', onClick: () => setActiveMutation.mutate({ id: active.id, isActive: false }) },
+            { label: 'Delete', icon: <Trash2 className="h-4 w-4" />, tone: 'destructive', onClick: () => remove(active) },
+          ]}
+        >
+        <Card className="space-y-4" style={{ background: 'var(--surface)' }}>
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1 text-xs text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800/40 px-2 py-0.5 rounded-full font-medium">
               <CheckCircle className="h-3 w-3" /> Active
@@ -155,8 +199,8 @@ export default function TrainingGoalsPage() {
               disabled={setActiveMutation.isPending}
               className="ml-auto inline-flex items-center gap-1 text-xs text-gray-500 hover:text-red-500 disabled:opacity-40 transition-colors"
             >
-              <PowerOff className="h-3.5 w-3.5" />
-              Deactivate
+              <Archive className="h-3.5 w-3.5" />
+              Archive
             </button>
           </div>
 
@@ -187,6 +231,7 @@ export default function TrainingGoalsPage() {
             })}
           </div>
         </Card>
+        </SwipeRow>
       ) : (
         <Card className="py-10 text-center">
           <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-100 dark:border-indigo-800/50">
@@ -210,7 +255,15 @@ export default function TrainingGoalsPage() {
             Previous targets
           </p>
           {inactive.map((goal) => (
-            <div key={goal.id} className="flex items-center gap-3">
+            <SwipeRow
+              key={goal.id}
+              className="rounded-xl"
+              left={[
+                { label: 'Activate', icon: <RotateCcw className="h-4 w-4" />, tone: 'accent', onClick: () => setActiveMutation.mutate({ id: goal.id, isActive: true }) },
+                { label: 'Delete', icon: <Trash2 className="h-4 w-4" />, tone: 'destructive', onClick: () => remove(goal) },
+              ]}
+            >
+            <div className="flex items-center gap-3 py-1" style={{ background: 'var(--surface)' }}>
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium truncate">
                   {TRAINING_GOAL_LABELS[goal.primaryGoal]}
@@ -218,8 +271,8 @@ export default function TrainingGoalsPage() {
                     {goal.weeklyFrequency}x/week
                   </span>
                 </p>
-                <p className="text-[11px] text-gray-400">
-                  {new Date(goal.createdAt).toLocaleDateString(undefined, {
+                <p className="text-xs text-gray-400">
+                  {new Date(String(goal.createdAt)).toLocaleDateString(undefined, {
                     month: 'short', day: 'numeric', year: 'numeric',
                   })}
                 </p>
@@ -234,6 +287,7 @@ export default function TrainingGoalsPage() {
                 Activate
               </button>
             </div>
+            </SwipeRow>
           ))}
         </Card>
       )}

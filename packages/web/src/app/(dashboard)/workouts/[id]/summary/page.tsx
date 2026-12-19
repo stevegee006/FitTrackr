@@ -192,7 +192,12 @@ export default function WorkoutSummaryPage() {
     const v = isImperial ? kg * LB_PER_KG : kg;
     return Math.round(v * 10) / 10;
   };
-  const vol = (kg: number) => Math.round(isImperial ? kg * LB_PER_KG : kg).toLocaleString();
+  // ONE rounding for volume (Round 2, E): the header showed 1,479 and the
+  // only exercise row 1,480, because the total was converted from the summed
+  // kg and the row from its own. Round each row; the total is the sum of the
+  // rounded rows, so they always agree.
+  const volNum = (kg: number) => Math.round(isImperial ? kg * LB_PER_KG : kg);
+  const vol = (kg: number) => volNum(kg).toLocaleString();
 
   /** m/s → the user's distance unit. */
   const dist = (m: number) => {
@@ -281,11 +286,17 @@ export default function WorkoutSummaryPage() {
             { label: 'Exercises', value: String(s.totals.exercises) },
             { label: 'Sets', value: String(s.totals.sets) },
             { label: 'Reps', value: String(s.totals.totalReps) },
-            { label: `Volume (${unit})`, value: vol(s.totals.volumeKg) },
+            {
+              label: `Volume (${unit})`,
+              value: (s.exercises.length > 0
+                ? s.exercises.reduce((n, ex) => n + volNum(ex.current.volumeKg), 0)
+                : volNum(s.totals.volumeKg)
+              ).toLocaleString(),
+            },
           ].map((t) => (
             <div key={t.label}>
               <p className="text-xl font-bold text-gray-900 dark:text-white">{t.value}</p>
-              <p className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.label}</p>
+              <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.label}</p>
             </div>
           ))}
         </div>
@@ -299,7 +310,7 @@ export default function WorkoutSummaryPage() {
                 <span className="text-sm font-semibold text-gray-900 dark:text-white">
                   {s.workout.avgHeartRateBpm}
                 </span>
-                <span className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <span className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
                   avg bpm
                 </span>
               </div>
@@ -310,7 +321,7 @@ export default function WorkoutSummaryPage() {
                 <span className="text-sm font-semibold text-gray-900 dark:text-white">
                   {s.workout.activeEnergyKcal}
                 </span>
-                <span className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <span className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
                   kcal
                 </span>
               </div>
@@ -325,7 +336,7 @@ export default function WorkoutSummaryPage() {
           </p>
         )}
         {s.totals.warmupSets > 0 && (
-          <p className="mt-3 text-center text-[11px] text-gray-400 dark:text-gray-500">
+          <p className="mt-3 text-center text-xs text-gray-400 dark:text-gray-500">
             Plus {s.totals.warmupSets} warmup {s.totals.warmupSets === 1 ? 'set' : 'sets'} (not counted)
           </p>
         )}
@@ -333,7 +344,7 @@ export default function WorkoutSummaryPage() {
             this the difference looks like lost data rather than unticked
             prefill from the last-session replay. */}
         {(s.totals.skippedSets ?? 0) > 0 && (
-          <p className="mt-1 text-center text-[11px] text-gray-400 dark:text-gray-500">
+          <p className="mt-1 text-center text-xs text-gray-400 dark:text-gray-500">
             {s.totals.skippedSets} {s.totals.skippedSets === 1 ? 'set was' : 'sets were'} left
             unchecked and {s.totals.skippedSets === 1 ? 'is' : 'are'} not counted
           </p>
@@ -380,7 +391,7 @@ export default function WorkoutSummaryPage() {
               <div className="flex items-center justify-between gap-2">
                 <p className="font-semibold truncate">{ex.name}</p>
                 {ex.isFirstTime && (
-                  <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
+                  <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
                     <Sparkles className="h-3 w-3" />
                     First time
                   </span>
@@ -420,7 +431,7 @@ export default function WorkoutSummaryPage() {
                       <DeltaChip label="Volume" value={ex.delta.volumeKg} format={(v) => `${vol(Math.abs(v))} ${unit}`} />
                     )}
                   </div>
-                  <p className="text-[11px] text-gray-400 dark:text-gray-500">
+                  <p className="text-xs text-gray-400 dark:text-gray-500">
                     Last time
                     {ex.previousDate &&
                       ` (${new Date(ex.previousDate + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`}

@@ -1,5 +1,5 @@
-import OverviewView from '@/components/progress/OverviewView';
+import { SummaryView } from '@/components/progress/SummaryView';
 
 export default function ProgressPage() {
-  return <OverviewView view="training" />;
+  return <SummaryView />;
 }

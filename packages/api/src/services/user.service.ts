@@ -102,6 +102,7 @@ export async function getSettings(fastify: FastifyInstance, userId: string) {
     darkMode: settings.darkMode,
     timezone: settings.timezone,
     location: settings.location,
+    cardioCountsAsTraining: settings.cardioCountsAsTraining,
   };
 }
 
@@ -113,6 +114,7 @@ export async function updateSettings(
   const updateData: Record<string, unknown> = {};
   if (data.preferredUnits !== undefined) updateData.preferredUnits = data.preferredUnits;
   if (data.darkMode !== undefined) updateData.darkMode = data.darkMode;
+  if (data.cardioCountsAsTraining !== undefined) updateData.cardioCountsAsTraining = data.cardioCountsAsTraining;
   if (data.openaiApiKey !== undefined) {
     updateData.openaiApiKey = encrypt(data.openaiApiKey);
   }
@@ -160,5 +162,6 @@ export async function updateSettings(
     darkMode: settings.darkMode,
     timezone: settings.timezone,
     location: settings.location,
+    cardioCountsAsTraining: settings.cardioCountsAsTraining,
   };
 }

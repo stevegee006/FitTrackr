@@ -39,6 +39,13 @@ export interface AiCacheResult<T> {
   data: T | null;
   /** True when this came from Redis rather than the provider. */
   cached: boolean;
+  /**
+   * When the answer was generated (ISO), for "Updated Dec 18" on the coach
+   * card. Derived from the key's remaining TTL, which was set to the full
+   * AI_CACHE_TTL_SECONDS at write time — so no stored format changes. Null
+   * when there is no answer, or the TTL could not be read.
+   */
+  generatedAt?: string | null;
 }
 
 export async function cachedAi<T>(
@@ -50,7 +57,14 @@ export async function cachedAi<T>(
   if (!refresh) {
     try {
       const hit = await fastify.redis.get(key);
-      if (hit) return { data: JSON.parse(hit) as T, cached: true };
+      if (hit) {
+        let generatedAt: string | null = null;
+        try {
+          const ttl = await fastify.redis.ttl(key);
+          if (ttl > 0) generatedAt = new Date(Date.now() - (AI_CACHE_TTL_SECONDS - ttl) * 1000).toISOString();
+        } catch { /* the date is a nicety; the answer is what matters */ }
+        return { data: JSON.parse(hit) as T, cached: true, generatedAt };
+      }
     } catch (err) {
       // A cache read must never be the reason a feature fails — fall through
       // and treat it as a miss, exactly as wger.service does.
@@ -69,7 +83,7 @@ export async function cachedAi<T>(
     logger.warn({ key, err: (err as Error)?.message }, 'ai cache: write failed');
   }
 
-  return { data: fresh, cached: false };
+  return { data: fresh, cached: false, generatedAt: new Date().toISOString() };
 }
 
 /** Namespaced so one user's answers can never be served to another. */

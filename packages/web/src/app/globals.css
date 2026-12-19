@@ -82,6 +82,11 @@
   --glass-highlight: rgba(255, 255, 255, 0.95);
   --glass-shadow: 0 10px 40px -12px rgba(31, 32, 80, 0.25);
   --glass-solid: #f8f9fd;
+  /* Round 2: a real base tint under the blur, not white-on-nothing. */
+  --glass-tint: rgba(250, 251, 255, 0.62);
+  --glass-tint-strong: rgba(250, 251, 255, 0.9);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0));
+  --sheet-scrim: rgba(20, 24, 48, 0.35);
 
   --accent-glow: rgba(110, 115, 245, 0.35);
   --done: #10b981;
@@ -111,6 +116,10 @@
   --glass-highlight: rgba(255, 255, 255, 0.28);
   --glass-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.65);
   --glass-solid: #121726;
+  --glass-tint: rgba(14, 18, 34, 0.62);
+  --glass-tint-strong: rgba(16, 20, 36, 0.88);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0));
+  --sheet-scrim: rgba(3, 5, 12, 0.55);
 
   --accent-glow: rgba(110, 115, 245, 0.45);
   --done: #4ade9f;
@@ -118,6 +127,20 @@
   --alert: #f47a9b;
 
   --scrim: #070a14;
+}
+
+:root {
+  --glass-blur: blur(28px) saturate(180%);
+
+  /* ONE layer stack (Round 2, A.2). Use these, never a bare z-50. */
+  --z-chrome: 40;
+  --z-scrim: 80;
+  --z-sheet: 90;
+  --z-toast: 100;
+
+  /* Floating chrome geometry, for content padding and the rest dock. */
+  --tabbar-h: 68px;
+  --dock-h: 64px;
 }
 
 html {
@@ -130,45 +153,46 @@ html.dark {
 
 /* ── Glass surfaces ──────────────────────────────────────────────────────── */
 
+/*
+ * BACKDROP-FILTER: WRITE ONLY THE STANDARD PROPERTY. lightningcss 1.31 (the
+ * production minifier under Tailwind v4) drops `backdrop-filter` when a
+ * `-webkit-backdrop-filter` follows it in the same rule, and keeps only the
+ * prefixed one — which Chrome ignores. That is why production had NO blur in
+ * Chrome while dev looked right (dev is not minified). Written alone, the
+ * standard property comes out with the prefix added for Safari. Handoff #155.
+ */
 @utility glass {
-  background: linear-gradient(180deg, var(--glass-fill-strong), var(--glass-fill));
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  background-color: var(--glass-tint);
+  background-image: var(--glass-sheen);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-stroke);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.03),
     var(--glass-shadow);
 }
 
-/* Glass for FIXED chrome (tab bar, rest bar, toasts).
- *
- * Handoff #56: on iOS Safari a position:fixed element that itself carries
- * backdrop-filter detaches from the viewport during scroll and drifts up the
- * page. So this utility never goes on the fixed element. The fixed wrapper
- * stays filter-free with translateZ(0); this goes on a CHILD, and the blur is
- * painted by a pseudo-element underneath the content.
- *
- * NOT YET VERIFIED ON A DEVICE. If the bar drifts again, the fallback is one
- * line: replace the ::before background/backdrop-filter with
- * `background: var(--glass-solid)`. Everything else keeps working. */
+/* Glass for FIXED chrome (tab bar, rest bar, toasts). The same recipe, on an
+ * element that is a CHILD of the fixed wrapper: handoff #56 — on iOS Safari a
+ * position:fixed element that itself carries backdrop-filter can drift during
+ * scroll, so the fixed wrapper stays filter-free with translateZ(0). */
 @utility glass-chrome {
-  position: relative;
-  isolation: isolate;
+  background-color: var(--glass-tint);
+  background-image: var(--glass-sheen);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-stroke);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     var(--glass-shadow);
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    background: linear-gradient(180deg, var(--glass-fill-strong), var(--glass-fill));
-    backdrop-filter: blur(24px) saturate(180%);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
-  }
+}
+
+/* Sheets, menus and confirms: the strong tint, so the page behind never reads
+ * through the buttons. */
+@utility glass-sheet {
+  background-color: var(--glass-tint-strong);
+  background-image: var(--glass-sheen);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-stroke);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
 }
 
 /* The solid counterpart, for dense data. Lifted off the ink, hairline edge. */
@@ -186,11 +210,75 @@ html.dark {
 
 @media (prefers-reduced-transparency: reduce) {
   .glass,
-  .glass-chrome::before {
+  .glass-chrome,
+  .glass-sheet {
     backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
     background: var(--glass-solid) !important;
   }
+}
+
+/* ── Floating chrome: hides while a sheet is open, and in workout focus ────
+   `translate`, not `transform`: the wrappers carry an inline translateZ(0)
+   (#56) and the two properties compose instead of overwriting each other.
+   The attributes are set on <html> by Sheet (data-sheets) and the dashboard
+   layout (data-focus = an active workout is on screen, data-resting). */
+.ft-chrome {
+  transition: translate 200ms var(--ease-out-soft), opacity 200ms var(--ease-out-soft);
+}
+html[data-sheets] .ft-chrome,
+html[data-focus] .ft-tabbar {
+  translate: 0 calc(100% + 48px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Where the rest dock sits: above the tab bar, or at the bottom in focus. */
+:root { --dock-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--tabbar-h) + 20px); }
+html[data-focus] { --dock-bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); }
+
+/* Toasts float just above whatever chrome is showing. */
+:root { --toast-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--tabbar-h) + 24px); }
+html[data-focus] { --toast-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--dock-h) + 24px); }
+html[data-docked]:not([data-focus]) { --toast-bottom: calc(var(--dock-bottom) + var(--dock-h) + 12px); }
+html[data-sheets] { --toast-bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); }
+
+/* Content clears the chrome: tab bar + 24px, plus the dock when one shows. */
+.ft-main {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--tabbar-h) + 36px);
+}
+html[data-focus] .ft-main {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--dock-h) + 36px);
+}
+html[data-docked]:not([data-focus]) .ft-main {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--tabbar-h) + var(--dock-h) + 48px);
+}
+
+/* Content dissolves into the bar instead of colliding with it. */
+.ft-bottom-fade {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  height: calc(env(safe-area-inset-bottom, 0px) + var(--tabbar-h) + 32px);
+  pointer-events: none;
+  z-index: calc(var(--z-chrome) - 1);
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--bg-0) 88%, transparent) 70%);
+}
+
+/* A sheet is open: the page recedes a little (iOS depth cue). */
+.ft-page-scale {
+  transition: scale 260ms var(--ease-out-soft), border-radius 260ms var(--ease-out-soft);
+  transform-origin: 50% var(--sheet-origin-y, 0px);
+}
+/* `scale`, not `transform`: main's ft-page-in animation holds `transform`
+   with fill-mode both, and an animation outranks any normal declaration. */
+html[data-sheets] .ft-page-scale {
+  scale: 0.97;
+  border-radius: 24px;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ft-chrome, .ft-page-scale { transition: none; }
+  html[data-sheets] .ft-page-scale { scale: none; border-radius: 0; }
 }
 
 /* ── Ambient background ──────────────────────────────────────────────────────
@@ -277,7 +365,11 @@ html.dark {
 
 .ft-sheet-in { animation: ft-sheet-in 320ms var(--ease-spring) both; }
 .ft-fade-in { animation: ft-fade-in 200ms var(--ease-out-soft) both; }
-.ft-page-in { animation: ft-page-in 260ms var(--ease-out-soft) both; }
+/* `backwards`, NOT `both`: a held end state leaves main with an identity
+   transform MATRIX (not `none`), which makes main the containing block for
+   every position:fixed descendant — a fixed dock inside a page then scrolled
+   away with the content. */
+.ft-page-in { animation: ft-page-in 260ms var(--ease-out-soft) backwards; }
 .ft-pop { animation: ft-pop 260ms var(--ease-spring); }
 .ft-breathe { animation: ft-breathe 3.2s ease-in-out infinite; }
 .ft-toast-in { animation: ft-toast-in 240ms var(--ease-spring) both; }
@@ -375,3 +467,15 @@ html.dark {
     display: none;
   }
 }
+
+/* Round 2, C: the one-time swipe coach mark nudges right, twice, then rests. */
+@keyframes ft-swipe-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(6px); } }
+.ft-swipe-hint { animation: ft-swipe-nudge 0.9s ease-in-out 2; }
+@media (prefers-reduced-motion: reduce) { .ft-swipe-hint { animation: none; } }
+
+/* Round 2, E: the finish burst — small dots out and fading, behind content. */
+@keyframes ft-burst {
+  from { transform: translate(-50%, -50%) scale(0.4); opacity: 0.9; }
+  to   { transform: translate(calc(-50% + var(--ft-bx)), calc(-50% + var(--ft-by))) scale(1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .ft-burst-dot { display: none; } }

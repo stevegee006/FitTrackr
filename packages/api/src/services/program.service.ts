@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { GenerateProgramInput } from '@fittrackr/shared';
+import type { GenerateProgramInput, UpdateProgramInput } from '@fittrackr/shared';
 import { muscleGroupValues, equipmentValues, exerciseCategoryValues } from '@fittrackr/shared';
 import { aiChatCompletion } from './ai-provider.service.js';
 import { NotFoundError, ForbiddenError, AppError } from '../utils/errors.js';
@@ -101,15 +101,20 @@ export async function generateProgram(
   userId: string,
   input: GenerateProgramInput,
 ) {
-  const { durationWeeks, workoutsPerWeek, primaryGoal, experienceLevel, availableEquipment, preferences } = input;
+  const { durationWeeks, workoutsPerWeek, primaryGoal, experienceLevel, availableEquipment, preferences, startDate } = input;
 
   const profile = await fastify.prisma.userProfile.findUnique({ where: { userId } });
+  // Units go into the prompt (Round 2, F.2): a lb athlete was getting cues
+  // like "add 2.5 kg" in the notes.
+  const settings = await fastify.prisma.userSettings.findUnique({ where: { userId }, select: { preferredUnits: true } });
+  const unitWord = settings?.preferredUnits === 'IMPERIAL' ? 'pounds (lb)' : 'kilograms (kg)';
 
   const userPrompt = `Design a ${primaryGoal.toLowerCase()} training week for a ${experienceLevel.toLowerCase()} trainee, plus a ${durationWeeks}-week progression.
 Training ${workoutsPerWeek} days per week — the "week" object must contain exactly ${workoutsPerWeek} days.
 Available equipment: ${availableEquipment.length > 0 ? availableEquipment.join(', ') : 'Fully equipped gym'}.
 ${profile?.sex ? `Sex: ${profile.sex}.` : ''}
 ${preferences ? `Additional preferences: ${preferences}` : ''}
+The athlete uses ${unitWord}. Any load, increment or plate mentioned in notes must be in ${unitWord}.
 
 "progression" must contain exactly ${durationWeeks} entries (weekNumber 1 through ${durationWeeks}) applying progressive overload, including a deload week where appropriate.`;
 
@@ -186,26 +191,43 @@ ${preferences ? `Additional preferences: ${preferences}` : ''}
       programData,
       aiModel: result.model,
       isActive: true,
+      ...(startDate ? { startDate: new Date(`${startDate}T00:00:00Z`) } : {}),
     },
   });
 }
 
 /** Attach `startDate` / `endDate` (see program-schedule.ts). */
-async function withDates<P extends { id: string; createdAt: Date; durationWeeks: number }>(
+async function withDates<P extends { id: string; createdAt: Date; durationWeeks: number; startDate?: Date | null }>(
   fastify: FastifyInstance,
   programs: P[],
-): Promise<Array<P & { startDate: string; endDate: string }>> {
+): Promise<Array<Omit<P, 'startDate'> & { startDate: string; endDate: string; startsOn: string | null; loggedSessions: number }>> {
   if (programs.length === 0) return [];
-  const firsts = await fastify.prisma.workout.groupBy({
-    by: ['programId'],
-    where: { programId: { in: programs.map((p) => p.id) } },
-    _min: { logDate: true },
-  });
+  const ids = programs.map((p) => p.id);
+  const [firsts, logged] = await Promise.all([
+    fastify.prisma.workout.groupBy({
+      by: ['programId'],
+      where: { programId: { in: ids } },
+      _min: { logDate: true },
+    }),
+    fastify.prisma.workout.groupBy({
+      by: ['programId'],
+      where: { programId: { in: ids }, completedAt: { not: null } },
+      _count: { _all: true },
+    }),
+  ]);
   const firstBy = new Map(firsts.map((f) => [f.programId, f._min.logDate]));
-  return programs.map((p) => ({
-    ...p,
-    ...programDates(p.createdAt, firstBy.get(p.id) ?? null, p.durationWeeks),
-  }));
+  const loggedBy = new Map(logged.map((f) => [f.programId, f._count._all]));
+  return programs.map((p) => {
+    const chosen = p.startDate ?? null;
+    return {
+      ...p,
+      // A chosen start wins over the first logged session; that is the
+      // point of asking.
+      ...programDates(p.createdAt, chosen ?? firstBy.get(p.id) ?? null, p.durationWeeks),
+      startsOn: chosen ? chosen.toISOString().slice(0, 10) : null,
+      loggedSessions: loggedBy.get(p.id) ?? 0,
+    };
+  });
 }
 
 export async function getPrograms(fastify: FastifyInstance, userId: string) {
@@ -384,6 +406,43 @@ export async function getProgramSummary(
   };
 }
 
+/**
+ * Rename, archive/activate, restart (a new start date), or restore the plan
+ * (the Undo for an edit). Activating one deactivates the others — there is
+ * one current program.
+ */
+export async function updateProgram(
+  fastify: FastifyInstance,
+  userId: string,
+  id: string,
+  input: UpdateProgramInput,
+) {
+  const program = await fastify.prisma.program.findUnique({ where: { id } });
+  if (!program) throw new NotFoundError('Program');
+  if (program.userId !== userId) throw new ForbiddenError('Not your program');
+  if (input.isActive === true) {
+    await fastify.prisma.program.updateMany({ where: { userId, isActive: true, id: { not: id } }, data: { isActive: false } });
+  }
+  if (input.programData) {
+    const weeks = input.programData.weeks;
+    if (!Array.isArray(weeks) || weeks.length === 0) {
+      throw new AppError(422, 'PROGRAM_EMPTY', 'A program needs at least one week.');
+    }
+  }
+  const updated = await fastify.prisma.program.update({
+    where: { id },
+    data: {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+      ...(input.startDate !== undefined
+        ? { startDate: input.startDate ? new Date(`${input.startDate}T00:00:00Z`) : null }
+        : {}),
+      ...(input.programData ? { programData: input.programData as any } : {}),
+    },
+  });
+  return (await withDates(fastify, [updated]))[0];
+}
+
 export async function deleteProgram(fastify: FastifyInstance, userId: string, id: string) {
   const program = await fastify.prisma.program.findUnique({ where: { id } });
   if (!program) throw new NotFoundError('Program');
@@ -432,6 +491,8 @@ export async function editProgram(
  * added to `program-edit.ts` without a line here is one the model never emits,
  * and a line here without an implementation is one it emits into a warning.
  */
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
 const EDIT_SYSTEM_PROMPT = `You are an expert strength coach editing an existing training program.
 
 You do NOT rewrite the program. You return a short list of EDIT OPERATIONS, which the server applies.
@@ -464,7 +525,8 @@ Rules:
 - Never invent exercise names in "from" or "name". Use the list given.
 - If the request is unclear or names nothing in the program, return an empty
   "edits" array and say why in "summary". Do not guess.
-- primaryMuscle, equipment and category must come from the allowed values given.`;
+- primaryMuscle, equipment and category must come from the allowed values given.
+- In "summary", name days by weekday (Monday, Saturday), never "Day 6".`;
 
 /**
  * Turn a plain-language instruction into edit operations — WITHOUT saving.
@@ -502,7 +564,9 @@ export async function aiEditProgram(
       const names = (day?.exercises ?? [])
         .map((ex: any) => `    - ${ex?.name} (${ex?.sets} x ${ex?.reps}${ex?.rpe ? `, RPE ${ex.rpe}` : ''})`)
         .join('\n');
-      return `  Day ${day?.dayOfWeek} — ${day?.focus ?? day?.workoutType}:\n${names}`;
+      // Weekday names, not "Day 6": the model's summary echoes whatever it
+      // is shown, and "Day 6" is not how anyone thinks of Saturday.
+      return `  ${WEEKDAYS[Number(day?.dayOfWeek) - 1] ?? `Day ${day?.dayOfWeek}`} — ${day?.focus ?? day?.workoutType}:\n${names}`;
     })
     .join('\n');
 

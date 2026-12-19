@@ -3,7 +3,8 @@
 import { useAuth } from '@/providers/AuthProvider';
 import { useRouter, usePathname } from 'next/navigation';
 import { useEffect } from 'react';
-import { TabBar } from '@/components/layout/TabBar';
+import { TabBar, ChromeState } from '@/components/layout/TabBar';
+import { EdgeSwipeBack } from '@/components/layout/EdgeSwipeBack';
 import { StartSheetProvider } from '@/components/start/StartSheet';
 import { FeedbackProvider } from '@/providers/FeedbackProvider';
 import { Spinner } from '@/components/ui/Spinner';
@@ -60,7 +61,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           solid overlay there would swallow taps on the back button. */}
       <div
         aria-hidden
-        className="pointer-events-none fixed top-0 left-0 right-0 z-40 lg:hidden"
+        className="pointer-events-none fixed top-0 left-0 right-0 lg:hidden" style={{ zIndex: 'var(--z-chrome)' }}
       >
         {/* Opaque over the inset itself. Two stacked layers rather than one
             gradient with env() in a colour stop — Safari's support for env()
@@ -75,9 +76,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* ONE phone-width column at every screen size, by the owner's choice
           (38ff3a7, and again after the redesign briefly added a desktop rail).
           A desktop browser gets exactly what a phone gets, centred. */}
-      <main key={pathname.split('/')[1]} className="ft-page-in mx-auto w-full max-w-lg px-4 pt-safe-6 pb-36">
+      <main key={pathname.split('/')[1]} className="ft-page-in ft-main ft-page-scale mx-auto w-full max-w-lg px-4 pt-safe-6">
         {children}
       </main>
+      <div aria-hidden className="ft-bottom-fade" />
+      <ChromeState />
+      <EdgeSwipeBack />
       <TabBar />
       <SessionDock />
       <TutorialOverlay {...tutorial} />

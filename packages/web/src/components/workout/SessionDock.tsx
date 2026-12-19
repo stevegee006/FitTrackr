@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Dumbbell } from 'lucide-react';
@@ -48,6 +48,40 @@ export function SessionDock() {
     return () => clearInterval(id);
   }, [showSessionPill, session?.running]);
 
+  // Swipe gestures on the docked rest bar. Kept local: the bar is one row
+  // with two gestures, not a list row (SwipeRow is for those).
+  const startPt = useRef<{ x: number; y: number } | null>(null);
+  const [swipeDx, setSwipeDx] = useState(0);
+  const swipe = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if ((e.target as Element).closest('button[data-no-swipe]')) return;
+      startPt.current = { x: e.clientX, y: e.clientY };
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (!startPt.current) return;
+      const dx = e.clientX - startPt.current.x;
+      if (dx < -10) setSwipeDx(Math.max(dx, -160));
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const s = startPt.current;
+      startPt.current = null;
+      setSwipeDx(0);
+      if (!s) return;
+      const dx = e.clientX - s.x;
+      const dy = e.clientY - s.y;
+      if (dx < -90 && Math.abs(dy) < 60) {
+        try { navigator.vibrate?.(10); } catch { /* unsupported */ }
+        stop();
+      } else if (dy < -40 && Math.abs(dx) < 40) {
+        expand();
+      }
+    },
+    onPointerCancel: () => {
+      startPt.current = null;
+      setSwipeDx(0);
+    },
+  };
+
   if (rest && expanded) return <RestTimerModal />;
 
   if (rest) {
@@ -60,7 +94,13 @@ export function SessionDock() {
 
     return (
       <DockFrame>
-        <div className="glass-chrome flex items-center gap-3 rounded-[26px] py-2 pl-2 pr-2">
+        <div
+          className="glass-chrome flex items-center gap-3 rounded-[26px] py-2 pl-2 pr-2"
+          // Swipe left to Skip, up to expand (Round 2, Phase C). Both have
+          // buttons: Skip on the right, and tapping the countdown expands.
+          {...swipe}
+          style={{ touchAction: 'pan-y', transform: swipeDx ? `translateX(${swipeDx}px)` : undefined, transition: swipeDx ? 'none' : 'transform 200ms' }}
+        >
           {/* Tap the countdown to expand the full ring. */}
           <button
             type="button"
@@ -134,7 +174,7 @@ export function SessionDock() {
             {clock(elapsed)}
           </span>
           {!session.running && (
-            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+            <span className="shrink-0 text-xs font-semibold uppercase tracking-wide text-gray-400">
               Paused
             </span>
           )}
@@ -144,15 +184,16 @@ export function SessionDock() {
 }
 
 /**
- * Where the dock sits: above the floating tab bar on a phone, at the bottom
- * of the content column beside the rail on a desktop. The fixed element
+ * Where the dock sits: above the floating tab bar, or at the bottom of the
+ * screen in workout focus (`--dock-bottom`, globals.css). Slides away while a
+ * sheet is open. The fixed element
  * carries no backdrop-filter (#56) — the glass is on the child.
  */
 function DockFrame({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 z-[150] px-3 bottom-[calc(env(safe-area-inset-bottom,0px)+88px)]"
-      style={{ transform: 'translateZ(0)' }}
+      className="ft-chrome pointer-events-none fixed inset-x-0 px-3"
+      style={{ transform: 'translateZ(0)', bottom: 'var(--dock-bottom)', zIndex: 'var(--z-chrome)' }}
     >
       <div className="pointer-events-auto mx-auto max-w-lg">{children}</div>
     </div>

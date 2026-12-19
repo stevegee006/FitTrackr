@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { generateProgramSchema, programEditsSchema, aiEditProgramSchema } from '@fittrackr/shared';
+import { generateProgramSchema, programEditsSchema, aiEditProgramSchema, updateProgramSchema } from '@fittrackr/shared';
 import * as programService from '../../services/program.service.js';
 
 export default async function programRoutes(fastify: FastifyInstance) {
@@ -60,6 +60,18 @@ export default async function programRoutes(fastify: FastifyInstance) {
       const { id } = req.params as any;
       const body = programEditsSchema.parse(req.body);
       const data = await programService.editProgram(fastify, req.user.sub, id, body.edits);
+      return reply.send({ data });
+    },
+  });
+
+  // PATCH /programs/:id — rename, archive/activate, restart, or restore the
+  // plan (Undo of an edit).
+  fastify.patch('/programs/:id', {
+    preHandler: [fastify.authenticate],
+    handler: async (req, reply) => {
+      const { id } = req.params as any;
+      const body = updateProgramSchema.parse(req.body);
+      const data = await programService.updateProgram(fastify, req.user.sub, id, body);
       return reply.send({ data });
     },
   });

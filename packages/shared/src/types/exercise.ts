@@ -52,6 +52,8 @@ export interface WorkoutSet {
   createdAt: string;
 }
 
+export type SessionKind = 'strength' | 'cardio' | 'none';
+
 export interface Workout {
   id: string;
   userId: string;
@@ -64,12 +66,16 @@ export interface Workout {
   /**
    * MANUAL was logged in FitTrackr; HEALTHKIT was recorded elsewhere — the
    * watch's own Workout app, or another fitness app — and imported.
-   *
-   * Imported workouts DO count as workout days for the weekly frequency ring
-   * and the streak. The field exists to LABEL them, so an autoimported walk is
-   * not mistaken for a session someone logged.
    */
   source?: 'MANUAL' | 'HEALTHKIT';
+  /**
+   * How the session counts (Round 2, D.2), set by the list endpoints:
+   * `strength` has at least one performed working set and is not cardio;
+   * `cardio` is a CARDIO session or an imported cardio workout; `none` is
+   * neither (an unfinished plan, or an imported 0-set "Strength Training").
+   * Training days count strength, plus cardio when the athlete opts in.
+   */
+  kind?: SessionKind;
   /** Cardio distance for imported sessions, which carry no sets to hang it on. */
   distanceM?: number | null;
   notes: string | null;
@@ -128,6 +134,10 @@ export interface Program {
    */
   startDate?: string;
   endDate?: string;
+  /** The day the athlete chose to start (YYYY-MM-DD); days before it are not "missed". */
+  startsOn?: string | null;
+  /** Finished sessions logged against the program — they stay in history if it is deleted. */
+  loggedSessions?: number;
 }
 
 export interface ProgramData {

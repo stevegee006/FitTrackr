@@ -15,12 +15,14 @@ import { getBrowserTimezone, formatTimezoneLabel } from '@/lib/timezones';
 import { ACTIVITY_LABELS, TRAINING_GOAL_LABELS } from '@fittrackr/shared';
 import type { UserProfile, UserSettings, AiProvider } from '@fittrackr/shared';
 import { ServerSettingsCard } from '@/components/settings/ServerSettingsCard';
-import Link from 'next/link';
 import { startRegistration } from '@simplewebauthn/browser';
-import { GraduationCap, HelpCircle, MessageSquare, Trash2, ExternalLink, X } from 'lucide-react';
+import { GraduationCap, HelpCircle, MessageSquare, Trash2, ExternalLink } from 'lucide-react';
 import { compressImage } from '@/lib/image-utils';
 import { getApiUrl, getAccessToken } from '@/lib/api-client';
 import type { ProgressPhotoMeta } from '@fittrackr/shared';
+import { OptionRow } from '@/components/ui/OptionSheet';
+import { Sheet } from '@/components/ui/Sheet';
+import { LogWeightSheet } from '@/components/progress/LogWeightSheet';
 
 
 // Conversion helpers
@@ -57,7 +59,9 @@ function lbsToKg(lbs: number): number {
  * 1.4); the generators read from here. There is no Save button: a select
  * saves on change, a typed field on blur, and a quiet "Saved" confirms it.
  * Weight is read-only — it is the latest logged weigh-in — with a Log weight
- * action that goes to where weigh-ins live.
+ * action that opens the weigh-in sheet right here (it used to jump to
+ * Progress > Body). Pickers are option sheets with a check on the current
+ * value, not native selects (Round 2, B.2).
  */
 export function ProfileFields() {
   const queryClient = useQueryClient();
@@ -73,6 +77,25 @@ export function ProfileFields() {
   });
 
   const isImperial = settingsData?.data?.preferredUnits === 'IMPERIAL';
+  const cardioCounts = settingsData?.data?.cardioCountsAsTraining ?? false;
+  const [logWeight, setLogWeight] = useState(false);
+
+  // "Cardio counts toward training days" lives in settings, server-side, so
+  // the recap, the streak and Today all read the same answer.
+  const cardioMutation = useMutation({
+    mutationFn: (value: boolean) =>
+      apiFetch<{ data: UserSettings }>('/users/me/settings', { method: 'PUT', body: JSON.stringify({ cardioCountsAsTraining: value }) }),
+    onMutate: (value) => {
+      queryClient.setQueryData<{ data: UserSettings }>(['settings'], (old) =>
+        old ? { ...old, data: { ...old.data, cardioCountsAsTraining: value } } : old,
+      );
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      queryClient.invalidateQueries({ queryKey: ['weekly-recap'] });
+      queryClient.invalidateQueries({ queryKey: ['awards'] });
+    },
+  });
 
   const [form, setForm] = useState({
     heightCm: '',
@@ -164,7 +187,6 @@ export function ProfileFields() {
   }
 
   const rowCls = 'flex items-center justify-between gap-3 px-4 py-3';
-  const selectCls = 'max-w-[55%] truncate rounded-lg bg-transparent py-1 text-right text-[15px] font-medium text-gray-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:text-gray-300';
   const inputCls = 'rounded-lg border border-gray-300 bg-transparent px-2 py-1 text-right text-[15px] dark:border-white/10';
   const weightLabel = isImperial
     ? (form.weightLbs ? `${Math.round(parseFloat(form.weightLbs) * 10) / 10} lb` : '—')
@@ -181,32 +203,48 @@ export function ProfileFields() {
             : 'Programs, targets and your streak all read these.'
         }
       >
-        <label className={rowCls}>
-          <span className="text-[15px]">Goal</span>
-          <select aria-label="Training goal" value={form.goal} onChange={(e) => pick('goal', e.target.value)} className={selectCls}>
-            <option value="">Not set</option>
-            {Object.entries(TRAINING_GOAL_LABELS).map(([key, label]) => (
-              <option key={key} value={key}>{label}</option>
-            ))}
-          </select>
-        </label>
-        <label className={rowCls}>
-          <span className="text-[15px]">Days per week</span>
-          <select aria-label="Training days per week" value={form.weeklyFrequency} onChange={(e) => pick('weeklyFrequency', e.target.value)} className={selectCls}>
-            <option value="">Not set</option>
-            {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-              <option key={n} value={n}>{n} {n === 1 ? 'day' : 'days'}</option>
-            ))}
-          </select>
-        </label>
-        <label className={rowCls}>
-          <span className="text-[15px]">Activity level</span>
-          <select aria-label="Activity level" value={form.activityLevel} onChange={(e) => pick('activityLevel', e.target.value)} className={selectCls}>
-            <option value="">Not set</option>
-            {Object.entries(ACTIVITY_LABELS).map(([key, label]) => (
-              <option key={key} value={key}>{label}</option>
-            ))}
-          </select>
+        <OptionRow
+          label="Goal"
+          title="Training goal"
+          value={form.goal}
+          onChange={(v) => pick('goal', v)}
+          options={[{ value: '', label: 'Not set' }, ...Object.entries(TRAINING_GOAL_LABELS).map(([value, label]) => ({ value, label }))]}
+        />
+        <OptionRow
+          label="Days per week"
+          title="Training days per week"
+          value={form.weeklyFrequency}
+          onChange={(v) => pick('weeklyFrequency', v)}
+          options={[
+            { value: '', label: 'Not set' },
+            ...[1, 2, 3, 4, 5, 6, 7].map((n) => ({ value: String(n), label: `${n} ${n === 1 ? 'day' : 'days'}` })),
+          ]}
+        />
+        <OptionRow
+          label="Activity level"
+          value={form.activityLevel}
+          onChange={(v) => pick('activityLevel', v)}
+          options={[{ value: '', label: 'Not set' }, ...Object.entries(ACTIVITY_LABELS).map(([value, label]) => ({ value, label }))]}
+        />
+        <label className={`${rowCls} cursor-pointer`}>
+          <span className="min-w-0">
+            <span className="block text-[15px]">Cardio counts toward training days</span>
+            <span className="block text-xs text-gray-500 dark:text-gray-400">
+              {cardioCounts ? 'Walks and runs fill your week and streak' : 'Only strength sessions fill your week and streak'}
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            aria-checked={cardioCounts}
+            checked={cardioCounts}
+            onChange={(e) => cardioMutation.mutate(e.target.checked)}
+            className="peer sr-only"
+          />
+          <span
+            aria-hidden
+            className="relative h-[31px] w-[51px] shrink-0 rounded-full bg-gray-300 transition-colors peer-checked:bg-indigo-500 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-400 dark:bg-white/15 after:absolute after:left-[2px] after:top-[2px] after:h-[27px] after:w-[27px] after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5 motion-reduce:after:transition-none"
+          />
         </label>
       </MeGroup>
 
@@ -215,9 +253,9 @@ export function ProfileFields() {
           <span className="text-[15px]">Weight</span>
           <span className="flex items-center gap-3">
             <span className="text-[15px] font-medium tabular-nums text-gray-600 dark:text-gray-300">{weightLabel}</span>
-            <Link href="/progress/body" className="rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+            <button type="button" onClick={() => setLogWeight(true)} className="rounded-full bg-indigo-500/15 px-3 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
               Log weight
-            </Link>
+            </button>
           </span>
         </div>
         <div className={rowCls}>
@@ -257,16 +295,19 @@ export function ProfileFields() {
             </button>
           </span>
         </div>
-        <label className={rowCls}>
-          <span className="text-[15px]">Sex</span>
-          <select aria-label="Sex" value={form.sex} onChange={(e) => pick('sex', e.target.value)} className={selectCls}>
-            <option value="">Not set</option>
-            <option value="MALE">Male</option>
-            <option value="FEMALE">Female</option>
-            <option value="OTHER">Other</option>
-          </select>
-        </label>
+        <OptionRow
+          label="Sex"
+          value={form.sex}
+          onChange={(v) => pick('sex', v)}
+          options={[
+            { value: '', label: 'Not set' },
+            { value: 'MALE', label: 'Male' },
+            { value: 'FEMALE', label: 'Female' },
+            { value: 'OTHER', label: 'Other' },
+          ]}
+        />
       </MeGroup>
+      <LogWeightSheet open={logWeight} onClose={() => setLogWeight(false)} />
     </>
   );
 }
@@ -899,7 +940,7 @@ function PhotoCard({ photo, onDelete, onView }: { photo: ProgressPhotoMeta; onDe
         )}
       </button>
       <div className="p-2">
-        <p className="text-xs font-medium">{new Date(photo.takenAt).toLocaleDateString()}</p>
+        <p className="text-xs font-medium">{photoDay(photo.takenAt)}</p>
         {photo.notes && (
           <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{photo.notes}</p>
         )}
@@ -1096,36 +1137,28 @@ export function PhotosTab() {
         </Card>
       )}
 
-      {/* Lightbox modal */}
-      {lightbox && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setLightbox(null)}
-        >
-          <button aria-label="Close"
-            onClick={() => setLightbox(null)}
-            className="absolute top-4 right-4 text-white/80 hover:text-white z-10"
-          >
-            <X className="h-6 w-6" />
-          </button>
-          <div
-            className="relative max-w-3xl max-h-[90vh] w-full flex flex-col items-center"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <img
-              src={lightbox.url}
-              alt="Progress photo"
-              className="max-h-[80vh] w-auto rounded-lg object-contain"
-            />
-            <div className="mt-3 text-center text-sm text-white/80">
-              <p className="font-medium">{new Date(lightbox.photo.takenAt).toLocaleDateString()}</p>
-              {lightbox.photo.notes && <p className="text-white/60">{lightbox.photo.notes}</p>}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Photo viewer: a sheet, like every other overlay (it was a
+          `fixed inset-0 z-50` div under the floating chrome). */}
+      <Sheet
+        open={lightbox != null}
+        onClose={() => setLightbox(null)}
+        detents={['full']}
+        title={lightbox ? photoDay(lightbox.photo.takenAt) : undefined}
+        description={lightbox?.photo.notes ?? undefined}
+        ariaLabel="Progress photo"
+      >
+        {lightbox && (
+          <img src={lightbox.url} alt={`Progress photo, ${photoDay(lightbox.photo.takenAt)}`} className="mx-auto max-h-full w-auto rounded-2xl object-contain" />
+        )}
+      </Sheet>
     </div>
   );
+}
+
+/** A photo's day as stored (slice; parsing the timestamp shifts it a day west of UTC). */
+function photoDay(takenAt: string) {
+  const [y, m, d] = String(takenAt).slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 // ─── Watch Reminder Card ──────────────────────────────────────
@@ -1491,7 +1524,7 @@ function ImportCard() {
       {summary && (
         <p className="text-sm text-green-600 dark:text-green-400">
           Imported {summary.workoutsCreated} workout{summary.workoutsCreated !== 1 ? 's' : ''},{' '}
-          {summary.setsCreated} sets
+          {summary.setsCreated} {summary.setsCreated === 1 ? 'set' : 'sets'}
           {summary.skipped > 0 ? ` (${summary.skipped} sessions skipped — already imported)` : ''}
         </p>
       )}

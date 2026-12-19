@@ -1,6 +1,7 @@
 # HANDOFF — FitTrackr
 
-_Last updated: 2026-12-18 (through the Liquid Glass redesign, `39ce994` →
+_Last updated: 2026-12-19 — **UX Round 2** on `ux/round-2`: see "Round 2"
+below and #155–#159. Before that, 2026-12-18 (through the Liquid Glass redesign, `39ce994` →
 `0035da5`). **The whole web app was reorganised and restyled** from
 `FITTRACKR_UX_REDESIGN.md` (seven phases, all shipped): five tabs (Today · Plan ·
 Start · Progress · Me), a glass design system, a logger with no blocking
@@ -65,6 +66,57 @@ breaking something._
 > There is still no frontend test runner, and this batch is a fresh argument
 > for one: the tutorial dead-ending, the orphaned pages, and the cramped rings
 > were all found by a human looking at a screen.
+
+## Round 2 (2026-12-19) — smooth flow, real glass
+
+Spec `FITTRACKR_UX_ROUND2.md` (deck slides 15–22), branch `ux/round-2`.
+
+- **Glass actually blurs in production now** — it never did (#155). One layer
+  stack (#157); sheets hide the tab bar and recede the page; the logger of the
+  running session is a **focus mode** (no tab bar; dock = `+ Exercise` and
+  `Finish · 12:34`).
+- **Sheets** (`components/ui/Sheet`, detents peek 38 / half 62 / full 94 dvh,
+  pushed steps with a back chevron). Everything that was an inline panel, a
+  page jump or a fixed modal is one: Start → preview, Add exercise, History,
+  Swap, plate calc, rest, exercise detail, Log weight, measurements, Me
+  pickers (`components/ui/OptionSheet`), new program / targets, calendar day,
+  coach review, awards, recap, admin confirms.
+- **Pre-start preview** (`components/start/WorkoutPreview`, `lib/workout-draft`)
+  on every start path: Up Next, Start sheet rows, AI generate, screenshot
+  import, calendar, `/workouts/new`. Nothing is written until Start / "Add to
+  <day>". Starting from Up Next is therefore **two taps** (Round 1 had one) —
+  the newer spec wins. A start on a day the program has a session of the same
+  type is linked to that program day.
+- **Swipes** (`components/ui/SwipeRow`): set rows (right = done, left =
+  delete), exercise header (Swap · Remove), workout rows everywhere
+  (`components/workout/WorkoutRow`: Copy · Move · Delete), measurement rows,
+  program and target cards (Archive · Delete), rest bar (left = skip, up =
+  expand), calendar month, the Progress week card, segment pagers on Plan and
+  Progress (`components/layout/SegmentPager`, `progress/ProgressShell`), and
+  left-edge back on pushed pages (`components/layout/EdgeSwipeBack`). Every
+  swipe has a visible tap equivalent. Anything that swipes on its own carries
+  `data-swipe-row` or `data-no-pager`.
+- **One delete pattern** (#158).
+- **Progress** is three segments, Summary · Lifts · Body. Recap, awards and
+  coach are sheets from Summary (their routes still work as deep links).
+  `GET /personal-records/lifts` feeds the Lifts rows in one request.
+- **Strength vs cardio** (`api/src/services/session-kind.ts`): every workout
+  row carries `kind` (strength / cardio / none); imported 0-set "Strength
+  Training" counts as neither; duplicate imports are dropped on insert and on
+  read. Me › Training › "Cardio counts toward training days" (migration
+  `0016`, default off). Over target reads "5 of 5 · +1".
+- **Programs**: a chosen start date (migration `0017`, "Today" / "Next
+  Monday"), `PATCH /programs/:id` (rename, archive, restart, restore), a
+  `setDay` edit op for manual day editing, swap clears the old cue, Undo by
+  snapshot (#159), units in the generation prompt, weekday names in Ask AI.
+  Day strip shows done / missed / today; deload weeks say so.
+- **Library**: `POST /exercises/:id/merge { intoId }` moves the caller's sets,
+  notes, preference and PRs; deletes the source if it was their own unused
+  custom exercise. Edit / Delete for your own custom exercises.
+- Not done: the preview's "Update program" toggle (edits are today-only);
+  reorder is arrow buttons, not drag; the "empty rest ring" could not be
+  reproduced. The spec's desktop dialog / rail items are skipped — phone
+  layout only.
 
 ## Redesign (2026-12-18) — what moved where
 
@@ -2170,6 +2222,45 @@ is exactly why it is written down here.
     invalidates any browser session logged in as it. Log in again after every
     reseed. Rebuilding `packages/shared` (#63/#64) also crashes a running API
     `tsx watch` with `ERR_MODULE_NOT_FOUND`; restart it.
+
+155. **lightningcss drops `backdrop-filter` when the prefixed form follows it.**
+    Tailwind v4's production minifier (lightningcss 1.31) turns
+    `backdrop-filter: X; -webkit-backdrop-filter: X;` into ONLY
+    `-webkit-backdrop-filter`, which Chrome ignores — so production had no
+    blur at all while dev (unminified) looked right. Write **only** the
+    standard property (a `var()` is fine); lightningcss adds the prefix
+    itself. Check with `getComputedStyle(el).backdropFilter` on the deployed
+    site, not on dev.
+
+156. **An animation with fill-mode `both` that ends at `transform: none` still
+    leaves a transform.** The computed value is an identity matrix, which makes
+    the element the containing block for every `position: fixed` descendant —
+    the logger's focus dock rendered 1,500px down the page inside `<main>`.
+    `.ft-page-in` uses `backwards`; anything fixed that lives under `<main>`
+    is portalled to `body` anyway. Animations also outrank normal
+    declarations, which is why the page recede behind a sheet uses the
+    separate `scale` property, not `transform`.
+
+157. **One layer stack, in CSS variables.** `--z-chrome` 40 (tab bar, dock,
+    rest bar), `--z-scrim` 80, `--z-sheet` 90, `--z-toast` 100. Nothing else
+    picks a z-index. `<html data-sheets>` (open-sheet count, set by `Sheet`)
+    slides the chrome away and scales the page; `data-focus` (the live
+    session's logger is on screen) hides the tab bar; `data-docked` (rest bar
+    or session pill showing) moves `--dock-bottom` / `--toast-bottom`.
+
+158. **One delete pattern.** `useFeedback().undoable({ message, onCommit,
+    onUndo })`: the caller hides the thing at once, the real DELETE runs when
+    the 6 s toast closes without Undo. Workouts go through
+    `lib/use-delete-workout`, which also strips the id from every cached
+    workout list while pending (Today used to refetch and show a deleted
+    workout as "Done today"). The only confirm left is deleting a whole
+    program, a sheet that says the logged sessions stay.
+
+159. **Program edits are undone by snapshot, not by a reverse edit.**
+    `lib/use-program-edit` keeps `programData` from before the edit and
+    `PATCH /programs/:id { programData }` puts it back. A reverse
+    `replaceExercise` (Y → X) would also rename any Y that was already in the
+    plan. `replaceExercise` now clears the old exercise's cue.
 
 ## Recent work log (2026-08-26 → 2026-09-09)
 

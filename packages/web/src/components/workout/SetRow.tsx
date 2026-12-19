@@ -1,8 +1,10 @@
 'use client';
 
+import { markSwipeHintSeen } from '@/components/workout/SwipeHint';
 import { useState, useEffect } from 'react';
 import { MathInput } from '@/components/ui/MathInput';
 import { PlateCalculator } from '@/components/workout/PlateCalculator';
+import { SwipeRow } from '@/components/ui/SwipeRow';
 import { Sheet } from '@/components/ui/Sheet';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
@@ -28,6 +30,8 @@ interface SetRowProps {
   setIndex: number;
   units: 'METRIC' | 'IMPERIAL';
   onDeleted: () => void;
+  /** Delete through the page (with Undo). Without it the row deletes at once. */
+  onRequestDelete?: () => void;
   onSetLogged?: () => void;
   isCardio?: boolean;
   /** Show a short-distance field beside weight — a sled, a carry. */
@@ -52,7 +56,7 @@ const cardioInputCls =
  */
 export function SetRowHeader({ units, isCardio, tracksDistance }: { units: 'METRIC' | 'IMPERIAL'; isCardio?: boolean; tracksDistance?: boolean }) {
   const isImperial = units === 'IMPERIAL';
-  const cls = 'text-[10px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500 text-center shrink-0';
+  const cls = 'text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500 text-center shrink-0';
 
   return (
     <div
@@ -93,7 +97,7 @@ export function SetRowHeader({ units, isCardio, tracksDistance }: { units: 'METR
   );
 }
 
-export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged, isCardio, tracksDistance, isBarbell }: SetRowProps) {
+export function SetRow({ set, workoutId, setIndex, units, onDeleted, onRequestDelete, onSetLogged, isCardio, tracksDistance, isBarbell }: SetRowProps) {
   const queryClient = useQueryClient();
   const isImperial = units === 'IMPERIAL';
 
@@ -395,11 +399,32 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
     }
   }
 
+  const remove = () => (onRequestDelete ? onRequestDelete() : deleteMutation.mutate());
+
   return (
-    // A completed set takes a soft success tint rather than fading out — a
-    // faded row read as disabled, and the numbers you just lifted are the
-    // ones worth seeing.
-    <div className={`-mx-1.5 flex flex-col rounded-xl px-1.5 transition-colors duration-300 ${set.isCompleted && !set.isWarmup ? 'bg-emerald-500/10 dark:bg-emerald-400/[0.08]' : ''}`}>
+    // Swipe right completes, left deletes (Round 2, Phase C). Both keep their
+    // buttons in the row — the check and the trash — so the swipe is a
+    // shortcut, never the only way.
+    <SwipeRow
+      className="-mx-1.5 rounded-xl"
+      right={set.isCompleted ? undefined : { label: 'Done', icon: <Check className="h-4 w-4" />, tone: 'done', onClick: () => { markSwipeHintSeen(); handleToggleComplete(); } }}
+      left={[{ label: 'Delete', icon: <Trash2 className="h-4 w-4" />, tone: 'destructive', onClick: remove }]}
+    >
+    {/* A completed set takes a soft success tint rather than fading out — a
+        faded row read as disabled, and the numbers you just lifted are the
+        ones worth seeing. */}
+    <div
+      className="flex flex-col rounded-xl px-1.5 transition-colors duration-300"
+      // Opaque, so the swipe actions behind the row never show through it.
+      // Inline because two bg classes on one element resolve by stylesheet
+      // order, not by which is written last (#64).
+      style={{
+        background:
+          set.isCompleted && !set.isWarmup
+            ? 'color-mix(in srgb, var(--done) 12%, var(--surface))'
+            : 'var(--surface)',
+      }}
+    >
       <div className="flex items-center gap-2 py-1.5">
         {/* The warm-up toggle, made visible. It was the set NUMBER, a hidden
             button nobody found. Now a chip that reads W or the number, with a
@@ -540,7 +565,7 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
 
         <button
           type="button"
-          onClick={() => deleteMutation.mutate()}
+          onClick={() => (onRequestDelete ? onRequestDelete() : deleteMutation.mutate())}
           aria-label="Delete set"
           title="Delete set"
           className="ml-auto p-1 text-gray-400 hover:text-red-500 transition-colors shrink-0"
@@ -550,11 +575,11 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
       </div>
 
       {saveError && (
-        <p className="pl-8 pb-1 text-[11px] text-red-500">{saveError}</p>
+        <p className="pl-8 pb-1 text-xs text-red-500">{saveError}</p>
       )}
 
       {/* A sheet, not an inline panel that shoved the rows below it down. */}
-      <Sheet open={!isCardio && showCalc} onClose={() => setShowCalc(false)} title="Plate calculator">
+      <Sheet open={!isCardio && showCalc} onClose={() => setShowCalc(false)} title="Plate calculator" detents={["peek", "half"]}>
         {showCalc && (
         <PlateCalculator
           weightKg={set.weightKg}
@@ -573,5 +598,6 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
         )}
       </Sheet>
     </div>
+    </SwipeRow>
   );
 }

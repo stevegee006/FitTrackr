@@ -76,4 +76,6 @@ export interface UserSettings {
   darkMode: boolean;
   timezone: string | null;
   location: string | null;
+  /** Cardio-only days count toward the weekly training-day goal (D.2). */
+  cardioCountsAsTraining: boolean;
 }

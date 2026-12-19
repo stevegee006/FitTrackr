@@ -15,6 +15,13 @@ export const generateProgramSchema = z.object({
    * it cannot be used to stuff the context.
    */
   preferences: z.string().max(5000).optional(),
+  /**
+   * The day the block starts (YYYY-MM-DD, the athlete's local date): "today"
+   * or "next Monday", asked on create (Round 2, F.2). Week 1 is the Monday
+   * on or before it. Omitted = derived from the first logged session, as
+   * before.
+   */
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export type GenerateProgramInput = z.infer<typeof generateProgramSchema>;
@@ -57,6 +64,30 @@ export const programEditSchema = z.discriminatedUnion('op', [
     name: z.string().min(1).max(255),
     weeks: z.array(z.number().int().min(1).max(52)).max(52).optional(),
   }),
+  /**
+   * Replace one training day's exercise list — manual editing of a program
+   * day (sets, reps, RPE, order, add, remove). `weeks` omitted = that day in
+   * every week; the editor sends [weekNumber] for "this week only".
+   */
+  z.object({
+    op: z.literal('setDay'),
+    dayOfWeek: z.number().int().min(1).max(7),
+    exercises: z
+      .array(
+        z.object({
+          name: z.string().min(1).max(255),
+          sets: z.number().int().min(1).max(20),
+          reps: z.string().min(1).max(40),
+          rpe: z.number().min(1).max(10).optional(),
+          notes: z.string().max(1000).optional(),
+          primaryMuscle: z.string().max(40).optional(),
+          equipment: z.string().max(40).optional(),
+          category: z.string().max(40).optional(),
+        }),
+      )
+      .max(30),
+    weeks: z.array(z.number().int().min(1).max(52)).max(52).optional(),
+  }),
   z.object({
     op: z.literal('setWeekNote'),
     weekNumber: z.number().int().min(1).max(52),
@@ -75,3 +106,21 @@ export type ProgramEdit = z.infer<typeof programEditSchema>;
 export const aiEditProgramSchema = z.object({
   instruction: z.string().min(3).max(1000),
 });
+
+/**
+ * Rename, archive/activate, restart, or restore a program.
+ *
+ * `programData` is the Undo path (Round 2, F.2): the client keeps the program
+ * as it was before an edit and puts it back. Loosely shaped on purpose — it is
+ * the server's own earlier output coming back — but bounded.
+ */
+export const updateProgramSchema = z.object({
+  name: z.string().min(1).max(255).optional(),
+  isActive: z.boolean().optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  programData: z
+    .object({ weeks: z.array(z.any()).max(52), notes: z.string().max(10000).optional() })
+    .passthrough()
+    .optional(),
+});
+export type UpdateProgramInput = z.infer<typeof updateProgramSchema>;

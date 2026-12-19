@@ -1,0 +1,208 @@
+'use client';
+
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+
+export interface SwipeAction {
+  label: string;
+  icon?: ReactNode;
+  onClick: () => void;
+  tone?: 'destructive' | 'done' | 'accent' | 'neutral';
+}
+
+interface Props {
+  children: ReactNode;
+  /** Swipe right past the threshold: one action, committed on release. */
+  right?: SwipeAction;
+  /**
+   * Swipe left: past 72px the row stays open showing these; past 60% of the
+   * row the LAST one commits (put the destructive one last).
+   */
+  left?: SwipeAction[];
+  className?: string;
+  disabled?: boolean;
+}
+
+const REVEAL = 72;
+const ACTION_W = 76;
+
+const TONE: Record<NonNullable<SwipeAction['tone']>, string> = {
+  destructive: 'bg-rose-500 text-white',
+  done: 'bg-emerald-500 text-white dark:bg-emerald-400 dark:text-gray-950',
+  accent: 'bg-indigo-500 text-white',
+  neutral: 'bg-gray-500 text-white dark:bg-gray-600',
+};
+
+function buzz() {
+  try {
+    navigator.vibrate?.(10);
+  } catch {
+    /* unsupported */
+  }
+}
+
+/**
+ * Swipe a list row (Round 2, Phase C). Rules from the spec:
+ *
+ * - reveal at 72px, full-swipe commit at 60% of the row, rubber-band past it;
+ * - every swipe has a visible tap equivalent ELSEWHERE in the row — this
+ *   component only adds a faster path, never the only one;
+ * - no swipe while an input inside the row has focus (you are typing a
+ *   weight, not deleting the set);
+ * - vertical drags are left to the page: the row only claims the gesture once
+ *   it is clearly horizontal, and `touch-action: pan-y` keeps scrolling native.
+ */
+export function SwipeRow({ children, right, left = [], className, disabled }: Props) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const start = useRef<{ x: number; y: number; base: number } | null>(null);
+  const claimed = useRef(false);
+  const [dx, setDxState] = useState(0);
+  // The commit decision reads the ref: pointerup can arrive before React has
+  // re-rendered with the last move's dx.
+  const dxRef = useRef(0);
+  const setDx = (v: number) => {
+    dxRef.current = v;
+    setDxState(v);
+  };
+  const [dragging, setDragging] = useState(false);
+  const openW = left.length * ACTION_W;
+
+  // Close an open row when the user taps anywhere else.
+  useEffect(() => {
+    if (dx >= 0 || dragging) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rowRef.current?.contains(e.target as Node)) setDx(0);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [dx, dragging]);
+
+  const width = () => rowRef.current?.offsetWidth ?? 320;
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (disabled || e.button !== 0) return;
+    const active = document.activeElement;
+    if (active && rowRef.current?.contains(active) && active.matches('input, textarea, select')) return;
+    start.current = { x: e.clientX, y: e.clientY, base: dxRef.current };
+    claimed.current = false;
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const s = start.current;
+    if (!s) return;
+    const mx = e.clientX - s.x;
+    const my = e.clientY - s.y;
+    if (!claimed.current) {
+      if (Math.abs(mx) < 10) return;
+      if (Math.abs(my) > Math.abs(mx)) {
+        start.current = null; // a scroll, not a swipe
+        return;
+      }
+      claimed.current = true;
+      setDragging(true);
+      // A drag that began on a field focused it; a swipe is not typing.
+      const active = document.activeElement as HTMLElement | null;
+      if (active && rowRef.current?.contains(active)) active.blur();
+      try { (e.currentTarget as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
+    }
+    let next = s.base + mx;
+    if (next > 0 && !right) next = 0;
+    if (next < 0 && left.length === 0) next = 0;
+    // Rubber-band past 60% either way.
+    const limit = width() * 0.6;
+    if (Math.abs(next) > limit) next = Math.sign(next) * (limit + (Math.abs(next) - limit) / 4);
+    setDx(next);
+  };
+
+  const finish = () => {
+    if (!start.current) return;
+    start.current = null;
+    if (!claimed.current) return;
+    setDragging(false);
+    const w = width();
+    const dx = dxRef.current;
+    if (dx > Math.max(REVEAL, w * 0.3) && right) {
+      buzz();
+      right.onClick();
+      setDx(0);
+    } else if (dx < -w * 0.6 && left.length > 0) {
+      buzz();
+      left[left.length - 1].onClick();
+      setDx(0);
+    } else if (dx < -REVEAL && left.length > 0) {
+      setDx(-openW);
+    } else {
+      setDx(0);
+    }
+  };
+
+  // A click that ends a drag must not also tap whatever is under the finger.
+  const onClickCapture = (e: React.MouseEvent) => {
+    if (claimed.current) {
+      e.stopPropagation();
+      e.preventDefault();
+      claimed.current = false;
+    }
+  };
+
+  const w = typeof window === 'undefined' ? 320 : width();
+  const rightArmed = right && dx > Math.max(REVEAL, w * 0.3);
+  const leftArmed = left.length > 0 && dx < -w * 0.6;
+
+  return (
+    <div ref={rowRef} data-swipe-row className={cn('relative overflow-hidden', className)}>
+      {/* Behind the row: the right action on the left edge, left actions on the right. */}
+      {right && dx > 0 && (
+        <div
+          aria-hidden
+          className={cn('absolute inset-y-0 left-0 flex items-center gap-2 px-4 text-sm font-semibold', TONE[right.tone ?? 'done'])}
+          style={{ width: Math.max(dx, 0), opacity: rightArmed ? 1 : 0.75 }}
+        >
+          {right.icon}
+          <span className="truncate">{right.label}</span>
+        </div>
+      )}
+      {left.length > 0 && dx < 0 && (
+        <div className="absolute inset-y-0 right-0 flex" style={{ width: -dx }}>
+          {left.map((a, i) => (
+            <button
+              key={a.label}
+              type="button"
+              // Hidden from assistive tech: each action has a visible button
+              // elsewhere in the row. These are a gesture shortcut only.
+              tabIndex={-1}
+              aria-hidden
+              onClick={() => {
+                setDx(0);
+                a.onClick();
+              }}
+              className={cn(
+                'flex flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold',
+                TONE[a.tone ?? 'neutral'],
+                leftArmed && i < left.length - 1 && 'hidden',
+              )}
+            >
+              {a.icon}
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={finish}
+        onPointerCancel={finish}
+        onClickCapture={onClickCapture}
+        className="relative bg-inherit"
+        style={{
+          transform: dx ? `translateX(${dx}px)` : undefined,
+          transition: dragging ? 'none' : 'transform 220ms var(--ease-out-soft)',
+          touchAction: 'pan-y',
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}

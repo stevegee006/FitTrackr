@@ -17,6 +17,8 @@ interface ProgressiveOverloadPanelProps {
   repRangeMin?: number | null;
   repRangeMax?: number | null;
   onClose: () => void;
+  /** Inside a Sheet: no own frame or header — the sheet has both. */
+  bare?: boolean;
 }
 
 interface HistorySet {
@@ -57,6 +59,7 @@ export function ProgressiveOverloadPanel({
   repRangeMin,
   repRangeMax,
   onClose,
+  bare,
 }: ProgressiveOverloadPanelProps) {
   const queryClient = useQueryClient();
   const [aiLoading, setAiLoading] = useState(false);
@@ -214,12 +217,13 @@ export function ProgressiveOverloadPanel({
   const sessions = historyData?.data ?? [];
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden dark:border-white/10 dark:bg-white/[0.04]">
+    <div className={bare ? '-mx-4' : 'rounded-2xl border border-gray-200 bg-white overflow-hidden dark:border-white/10 dark:bg-white/[0.04]'}>
+      <div className={bare ? 'hidden' : undefined}>
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-gray-100 dark:border-gray-800">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-sm font-semibold truncate">{exerciseName}</span>
           {repRangeMin != null && repRangeMax != null && (
-            <span className="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
+            <span className="shrink-0 text-xs font-medium px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
               {repRangeMin}–{repRangeMax} reps target
             </span>
           )}
@@ -231,6 +235,7 @@ export function ProgressiveOverloadPanel({
         >
           <X className="h-4 w-4" />
         </button>
+      </div>
       </div>
 
       <div className="px-4 pt-3 pb-1">
@@ -304,7 +309,7 @@ export function ProgressiveOverloadPanel({
           <Card className="mt-1">
             <div className="flex items-start justify-between gap-2 mb-2">
               <span
-                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${(STRATEGY_STYLES[aiResult.strategy] ?? STRATEGY_STYLES['maintain']).className}`}
+                className={`text-xs font-semibold px-2 py-0.5 rounded-full ${(STRATEGY_STYLES[aiResult.strategy] ?? STRATEGY_STYLES['maintain']).className}`}
               >
                 {(STRATEGY_STYLES[aiResult.strategy] ?? STRATEGY_STYLES['maintain']).label}
               </span>
@@ -373,7 +378,7 @@ export function ProgressiveOverloadPanel({
                   </p>
                 )}
                 {applied && aiResult.targetSets != null && (
-                  <p className="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+                  <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
                     Saved {aiResult.targetSets} sets as this exercise&apos;s target — add or remove sets to match.
                   </p>
                 )}

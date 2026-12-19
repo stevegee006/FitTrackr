@@ -41,6 +41,7 @@ export const updateSettingsSchema = z.object({
   darkMode: z.boolean().optional(),
   timezone: z.string().min(1).max(100).nullable().optional(),
   location: z.string().max(255).nullable().optional(),
+  cardioCountsAsTraining: z.boolean().optional(),
   mealieUrl: z.string().url().max(500).nullable().optional(),
   mealieApiKey: z.string().min(1).max(500).optional(),
 });

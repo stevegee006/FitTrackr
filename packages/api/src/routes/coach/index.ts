@@ -59,13 +59,13 @@ export default async function coachRoutes(fastify: FastifyInstance) {
       const { days } = req.query as any;
       const parsed = parseInt(days ?? '30', 10);
       const window = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 7), 120) : 30;
-      const { data, cached } = await cachedAi(
+      const { data, cached, generatedAt } = await cachedAi(
         fastify,
         aiCacheKeys.blockReview(req.user.sub, window),
         cacheOpts(req.query),
         () => coachService.getCoachReview(fastify, req.user.sub, window),
       );
-      return { data, cached };
+      return { data, cached, generatedAt: data ? generatedAt ?? null : null };
     },
   });
 

@@ -34,7 +34,10 @@ export function programSchedule(program: Program, today: string = todayString())
     return { status: 'active', currentWeek: 1, week, today: week?.days.find((d) => d.dayOfWeek === todayDow), todayDow };
   }
   const start = parseDateLocal(program.startDate);
-  const daysIn = Math.floor((t.getTime() - start.getTime()) / 86_400_000);
+  // Both are local midnights, so across a DST change the gap is 23 or 25
+  // hours: round, never floor (floor put the Monday after spring-forward in
+  // the previous week).
+  const daysIn = Math.round((t.getTime() - start.getTime()) / 86_400_000);
   const length = Math.max(1, program.durationWeeks || weeks.length || 1);
 
   let status: ProgramStatus = 'active';
