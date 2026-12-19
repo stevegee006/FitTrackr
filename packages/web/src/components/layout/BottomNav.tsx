@@ -16,7 +16,7 @@ export function BottomNav() {
     // own compositing layer so it stays pinned.
     <nav
       style={{ transform: 'translateZ(0)' }}
-      className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200/80 bg-white pb-safe dark:border-gray-700/60 dark:bg-gray-900 lg:hidden"
+      className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200/80 bg-white pb-safe dark:border-gray-700/60 dark:bg-gray-900"
     >
       <div className="flex items-center justify-around px-2 pt-1.5 pb-1">
         {navItems.map(({ href, label, icon: Icon }, index) => {

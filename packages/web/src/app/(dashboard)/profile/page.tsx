@@ -237,7 +237,7 @@ function BiometricsTab() {
       {bioTab === 'awards' && <AwardsTab isImperial={isImperial} />}
 
       {bioTab === 'profile' && (
-      <div className="lg:grid lg:grid-cols-2 lg:gap-6 space-y-6 lg:space-y-0">
+      <div className="space-y-6">
       <Card>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
@@ -782,7 +782,7 @@ function SettingsTab() {
   }
 
   return (
-    <div className="space-y-6 lg:grid lg:grid-cols-2 lg:gap-6 lg:space-y-0">
+    <div className="space-y-6">
       <Card className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
@@ -804,7 +804,7 @@ function SettingsTab() {
         </div>
       </Card>
 
-      <Card className="space-y-4 lg:col-span-2">
+      <Card className="space-y-4">
         <div className="flex items-center gap-1.5">
           <h2 className="font-semibold">AI Provider</h2>
           <AiProviderInfoPopover />
@@ -954,37 +954,37 @@ function SettingsTab() {
 
 
       {mutation.isSuccess && (
-        <p className="text-sm text-indigo-600 text-center lg:col-span-2">Settings saved!</p>
+        <p className="text-sm text-indigo-600 text-center">Settings saved!</p>
       )}
 
-      <div className="lg:col-span-2">
+      <div>
         <ExportCard />
       </div>
 
-      <div className="lg:col-span-2">
+      <div>
         <ImportCard />
       </div>
 
-      <div className="lg:col-span-2">
+      <div>
         {/* Follows the SAVED unit, not the toggle's local state, so this stays
             consistent with what the in-workout PlateCalculator reads. */}
         <PlateSettingsCard isImperial={data?.data?.preferredUnits === 'IMPERIAL'} />
       </div>
 
-      <div className="lg:col-span-2">
+      <div>
         <WatchReminderCard />
       </div>
 
-      <div className="lg:col-span-2">
+      <div>
         {/* Renders nothing outside the native iOS shell. */}
         <ServerSettingsCard />
       </div>
 
-      <div className="lg:col-span-2">
+      <div>
         <RestartTutorialCard />
       </div>
 
-      <div className="lg:col-span-2">
+      <div>
         <FeedbackCard />
       </div>
     </div>

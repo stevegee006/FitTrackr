@@ -56,8 +56,8 @@ export function SessionDock() {
     const label = mins > 0 ? `${mins}:${String(secs).padStart(2, '0')}` : `${secs}s`;
 
     return (
-      <div className="fixed inset-x-0 z-[150] px-4 pointer-events-none bottom-24 lg:bottom-6">
-        <div className="mx-auto max-w-lg lg:max-w-md pointer-events-auto">
+      <div className="fixed inset-x-0 z-[150] px-4 pointer-events-none bottom-24">
+        <div className="mx-auto max-w-lg pointer-events-auto">
           <div
             className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 shadow-lg border backdrop-blur transition-colors ${
               done
@@ -100,8 +100,8 @@ export function SessionDock() {
     : Math.max(0, session.pausedElapsed);
 
   return (
-    <div className="fixed inset-x-0 z-[150] px-4 pointer-events-none bottom-24 lg:bottom-6">
-      <div className="mx-auto max-w-lg lg:max-w-md pointer-events-auto">
+    <div className="fixed inset-x-0 z-[150] px-4 pointer-events-none bottom-24">
+      <div className="mx-auto max-w-lg pointer-events-auto">
         <Link
           href={`/workouts/${session.workoutId}`}
           className="flex items-center gap-3 rounded-2xl border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 px-3 py-2.5 shadow-lg backdrop-blur active:scale-[0.99] transition-transform"
