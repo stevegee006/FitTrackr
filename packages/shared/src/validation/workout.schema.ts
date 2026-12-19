@@ -7,6 +7,8 @@ export const exercisePlanEntrySchema = z.object({
   repMax: z.number().int().min(0).max(200).nullish(),
   rpe: z.number().min(1).max(10).nullish(),
   name: z.string().max(255).nullish(),
+  /** How the starting weight was derived, when it was borrowed from another lift ("From RDL 170 lb × 11"). */
+  loadNote: z.string().max(255).nullish(),
 });
 
 export const createWorkoutSchema = z.object({

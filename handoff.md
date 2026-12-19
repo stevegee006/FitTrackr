@@ -1,7 +1,7 @@
 # HANDOFF — FitTrackr
 
-_Last updated: 2026-12-19 — **UX Round 3** on `ux/round-3`: see "Round 3"
-below and #160. Round 2 (merged, PR #3): "Round 2" and #155–#159. Before that, 2026-12-18 (through the Liquid Glass redesign, `39ce994` →
+_Last updated: 2026-12-19 — **UX Round 4** on `ux/round-4`: see "Round 4"
+below and #161–#164. Round 3 (merged, PR #4): "Round 3" and #160. Round 2 (merged, PR #3): "Round 2" and #155–#159. Before that, 2026-12-18 (through the Liquid Glass redesign, `39ce994` →
 `0035da5`). **The whole web app was reorganised and restyled** from
 `FITTRACKR_UX_REDESIGN.md` (seven phases, all shipped): five tabs (Today · Plan ·
 Start · Progress · Me), a glass design system, a logger with no blocking
@@ -66,6 +66,74 @@ breaking something._
 > There is still no frontend test runner, and this batch is a fresh argument
 > for one: the tutorial dead-ending, the orphaned pages, and the cramped rings
 > were all found by a human looking at a screen.
+
+## Round 4 (2026-12-19) — smooth motion, appearance, calendar forward
+
+Spec `FITTRACKR_UX_ROUND4.md` (deck slides 25–27), branch `ux/round-4`.
+
+**J — motion, iOS first.**
+- Ambient background: ONE static viewport-sized layer (`.ft-ambient`, radial
+  gradients from `--ambient-1..3`). The three 90vmax drifting blobs with
+  `will-change` are gone. `data-motion="subtle"` (opt-in) crossfades an
+  `::after` layer's opacity only, paused on `[data-sheets]`, `[data-focus]`,
+  `[data-scrolling]`, `[data-hidden]` (set by `components/layout/MotionState`,
+  which also sets `data-ios`).
+- Start glow: `.ft-breathe::after`, opacity + scale (`ft-glow`); no
+  box-shadow animation anywhere.
+- Page behind a sheet: scale only (no radius transition); none on iOS.
+- Blur budget: in-flow `glass` has NO backdrop-filter (tint + sheen only).
+  Blur is on `glass-chrome` (tab bar, dock), `glass-sheet` and the `.ft-scrim`
+  (not on iOS). `--glass-radius: 20px` on iOS.
+- Motion scale: `--dur-tap` 120, `--dur-ui` 180, `--dur-sheet` 300,
+  `--ease-ios` cubic-bezier(.32,.72,0,1). Button presses: transform + opacity.
+- Sheet drag and SwipeRow: offsets live in refs and are written to the DOM in
+  a rAF; React state changes only on release / side / armed.
+- `Sheet keepMounted`: the Start sheet warms its queries on
+  `requestIdleCallback` and stays mounted (visibility hidden, inert) — the
+  first open measured 11 ms, no long tasks.
+- Haptics: `haptic()` in `lib/native.ts` → Capacitor Haptics in the shell
+  (`@capacitor/haptics` added to apps/ios — needs `cap sync ios` + rebuild),
+  `navigator.vibrate` elsewhere. Light on set complete, success on finish.
+- Reduced motion: sheets fade. dvh, `touch-action: manipulation`, no tap
+  highlight, passive listeners.
+
+**K — Appearance (Me → Appearance).** `lib/appearance.ts`,
+`components/me/AppearanceSheet.tsx`, `providers/ThemeProvider.tsx`
+(`AppearanceSync`). `<html data-bg data-accent data-glass data-motion>` +
+`.dark`. The `gray-*`, `indigo-*`, `emerald-*`, `rose-*` ramps in `@theme`
+resolve through variables, so every class retints. Generated, contrast-checked
+token blocks in globals.css ("Appearance tokens" — regenerate, don't hand-edit;
+the generator lived in the session scratchpad, 7,203 checks, 0 failures).
+`--on-accent` for text on accent (dark text on amber/green/teal/orange in
+dark mode); a rule maps legacy `bg-indigo-* text-white` to it. Stored in
+`user_settings.appearance` (migration 0019), mirrored to localStorage
+(`fittrackr-appearance`), applied by an inline boot script in `<head>`;
+theme-color meta is managed by that script (Next's `viewport.themeColor`
+removed). Default indigo moved to #6366E6 to pass 4.5:1.
+
+**L — calendar forward.** Plan = **Schedule · Program · Targets**; `/plan`
+is Schedule, the list moved to `/plan/program` (redirects for
+`/plan/calendar`, `/plan?next=`, `/programs`, `/workouts`). Model in
+`lib/calendar-plan.ts`, data/move hooks in `lib/use-calendar.ts`, UI in
+`ScheduleGrid`, `ScheduleDaySheet`, `ScheduleAgenda`, `CalendarSheet`,
+`WeekStrip`. Planned = dashed chips, logged = dots, missed = dimmed ×,
+legend, All/Strength/Cardio/Logged filter (`?show=logged`), week/month,
+agenda (next 7 program days). Move a session: "Move to…" or hold-and-drag a
+chip → program-edit op `moveDay` (swaps if occupied; Undo by snapshot).
+Today's strip swipes weeks and opens the calendar sheet (half = week, full =
+month). Drag is untested on a real phone.
+
+**M — leftovers.**
+- Stale Hack Squat cue on Leg Press: migration `0020_clear_stale_swap_cues`
+  (programs + unfinished workouts; finished ones keep theirs).
+- Starting load: `resolveExercise` prefers an exact name (own exercise first);
+  `last-session?performed=1` falls back to the latest EARLIER-day session with
+  weights, ticked or not.
+- Borrowed weight explained in the workout: `exercisePlan[id].loadNote`
+  ("From RDL 170 lb × 11"), shown until a working set is done.
+- Mouse drags dismiss sheets (header via window listeners, body via pointer
+  events). "Last week" card says "No strength sessions last week · N cardio".
+  Watch reminder toast once a day.
 
 ## Round 3 (2026-12-19) — sheets that fit the hand, program notes in the workout
 
@@ -2329,6 +2397,25 @@ is exactly why it is written down here.
     release. Drag offsets now use the separate `translate` property and the
     entry animation uses fill `backwards`. Same rule as #156: never fight an
     animation for `transform`; use `translate` / `scale` / `rotate`.
+
+161. **A drag handler on a small element must follow the pointer at window
+    level.** The sheet header (56px) listened for its own pointermove; a quick
+    mouse drag leaves it before the first move event, every move then targets
+    the body, and the header never claims — the sheet sat still on desktop.
+    Pointer capture on pointerdown would fix that but retargets the click off
+    the × button. Add window `pointermove`/`pointerup` listeners on press and
+    remove them on release.
+162. **A kept-mounted sheet must hide with visibility only.** Parking it at
+    `translate: 0 100%` plus a translate transition meant opening ran the
+    transition AND `ft-sheet-in` at once — a double offset. `.ft-sheet-in` is
+    added only while open so the animation restarts on each open.
+163. **`[role=dialog]` is no longer unique.** The Start sheet stays mounted
+    (hidden) after idle; page scripts and tests that take the first dialog get
+    it. Select by title or by visibility.
+164. **Background tabs freeze CSS animations and throttle rAF to ~1 Hz.**
+    Frame timing or a sheet's position measured in a non-fronted browser tab
+    is meaningless (the panel reads as off-screen at `currentTime 0`). Use
+    `longtask` observers there, or front the tab.
 
 ## Recent work log (2026-08-26 → 2026-09-09)
 

@@ -69,7 +69,7 @@ export function CoachReviewCard({
           <button
             type="button"
             onClick={onStart}
-            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-sm font-semibold transition-all"
+            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-sm font-semibold transition-[transform,opacity]"
           >
             <Sparkles className="h-4 w-4" />
             {buttonLabel}

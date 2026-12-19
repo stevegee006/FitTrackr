@@ -1,5 +1,6 @@
 'use client';
 
+import { haptic } from '@/lib/native';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -34,11 +35,7 @@ const TONE: Record<NonNullable<SwipeAction['tone']>, string> = {
 };
 
 function buzz() {
-  try {
-    navigator.vibrate?.(10);
-  } catch {
-    /* unsupported */
-  }
+  haptic();
 }
 
 /**
@@ -54,30 +51,56 @@ function buzz() {
  */
 export function SwipeRow({ children, right, left = [], className, disabled }: Props) {
   const rowRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const rightRef = useRef<HTMLDivElement>(null);
+  const leftRef = useRef<HTMLDivElement>(null);
   const start = useRef<{ x: number; y: number; base: number } | null>(null);
   const claimed = useRef(false);
-  const [dx, setDxState] = useState(0);
-  // The commit decision reads the ref: pointerup can arrive before React has
-  // re-rendered with the last move's dx.
+  // The offset lives in a ref and is written straight to the DOM in a rAF —
+  // no React render per pointer move (Round 4, J.3). React state only changes
+  // when something visible to React changes: which side is showing, whether
+  // a full swipe is armed, whether the row rests open.
   const dxRef = useRef(0);
-  const setDx = (v: number) => {
-    dxRef.current = v;
-    setDxState(v);
-  };
-  const [dragging, setDragging] = useState(false);
+  const rafRef = useRef(0);
+  const [side, setSide] = useState<-1 | 0 | 1>(0);
+  const [armed, setArmed] = useState(false);
+  const [restOpen, setRestOpen] = useState(false);
   const openW = left.length * ACTION_W;
+
+  const width = () => rowRef.current?.offsetWidth ?? 320;
+
+  const setDx = (v: number, animate = true) => {
+    dxRef.current = v;
+    const w = width();
+    const nextSide = v > 0 ? 1 : v < 0 ? -1 : 0;
+    const nextArmed = v > 0 ? !!right && v > Math.max(REVEAL, w * 0.3) : v < 0 ? left.length > 0 && v < -w * 0.6 : false;
+    setSide((p) => (p === nextSide ? p : nextSide));
+    setArmed((p) => (p === nextArmed ? p : nextArmed));
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      const t = trackRef.current;
+      if (t) {
+        t.style.transition = animate ? 'transform var(--dur-ui) var(--ease-ios)' : 'none';
+        t.style.transform = v ? `translateX(${v}px)` : '';
+      }
+      if (rightRef.current) rightRef.current.style.width = `${Math.max(v, 0)}px`;
+      if (leftRef.current) leftRef.current.style.width = `${Math.max(-v, 0)}px`;
+    });
+  };
 
   // Close an open row when the user taps anywhere else.
   useEffect(() => {
-    if (dx >= 0 || dragging) return;
+    if (!restOpen) return;
     const onDown = (e: PointerEvent) => {
-      if (!rowRef.current?.contains(e.target as Node)) setDx(0);
+      if (!rowRef.current?.contains(e.target as Node)) {
+        setDx(0);
+        setRestOpen(false);
+      }
     };
     document.addEventListener('pointerdown', onDown);
     return () => document.removeEventListener('pointerdown', onDown);
-  }, [dx, dragging]);
-
-  const width = () => rowRef.current?.offsetWidth ?? 320;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restOpen]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (disabled || e.button !== 0) return;
@@ -99,7 +122,6 @@ export function SwipeRow({ children, right, left = [], className, disabled }: Pr
         return;
       }
       claimed.current = true;
-      setDragging(true);
       // A drag that began on a field focused it; a swipe is not typing.
       const active = document.activeElement as HTMLElement | null;
       if (active && rowRef.current?.contains(active)) active.blur();
@@ -111,28 +133,31 @@ export function SwipeRow({ children, right, left = [], className, disabled }: Pr
     // Rubber-band past 60% either way.
     const limit = width() * 0.6;
     if (Math.abs(next) > limit) next = Math.sign(next) * (limit + (Math.abs(next) - limit) / 4);
-    setDx(next);
+    setDx(next, false);
   };
 
   const finish = () => {
     if (!start.current) return;
     start.current = null;
     if (!claimed.current) return;
-    setDragging(false);
     const w = width();
     const dx = dxRef.current;
     if (dx > Math.max(REVEAL, w * 0.3) && right) {
       buzz();
       right.onClick();
       setDx(0);
+      setRestOpen(false);
     } else if (dx < -w * 0.6 && left.length > 0) {
       buzz();
       left[left.length - 1].onClick();
       setDx(0);
+      setRestOpen(false);
     } else if (dx < -REVEAL && left.length > 0) {
       setDx(-openW);
+      setRestOpen(true);
     } else {
       setDx(0);
+      setRestOpen(false);
     }
   };
 
@@ -145,25 +170,22 @@ export function SwipeRow({ children, right, left = [], className, disabled }: Pr
     }
   };
 
-  const w = typeof window === 'undefined' ? 320 : width();
-  const rightArmed = right && dx > Math.max(REVEAL, w * 0.3);
-  const leftArmed = left.length > 0 && dx < -w * 0.6;
-
   return (
     <div ref={rowRef} data-swipe-row className={cn('relative overflow-hidden', className)}>
       {/* Behind the row: the right action on the left edge, left actions on the right. */}
-      {right && dx > 0 && (
+      {right && (
         <div
+          ref={rightRef}
           aria-hidden
-          className={cn('absolute inset-y-0 left-0 flex items-center gap-2 px-4 text-sm font-semibold', TONE[right.tone ?? 'done'])}
-          style={{ width: Math.max(dx, 0), opacity: rightArmed ? 1 : 0.75 }}
+          className={cn('absolute inset-y-0 left-0 flex items-center gap-2 overflow-hidden px-4 text-sm font-semibold', TONE[right.tone ?? 'done'])}
+          style={{ width: 0, opacity: side === 1 && armed ? 1 : 0.75, visibility: side === 1 ? undefined : 'hidden' }}
         >
           {right.icon}
           <span className="truncate">{right.label}</span>
         </div>
       )}
-      {left.length > 0 && dx < 0 && (
-        <div className="absolute inset-y-0 right-0 flex" style={{ width: -dx }}>
+      {left.length > 0 && (
+        <div ref={leftRef} className="absolute inset-y-0 right-0 flex overflow-hidden" style={{ width: 0, visibility: side === -1 ? undefined : 'hidden' }}>
           {left.map((a, i) => (
             <button
               key={a.label}
@@ -174,12 +196,13 @@ export function SwipeRow({ children, right, left = [], className, disabled }: Pr
               aria-hidden
               onClick={() => {
                 setDx(0);
+                setRestOpen(false);
                 a.onClick();
               }}
               className={cn(
                 'flex flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold',
                 TONE[a.tone ?? 'neutral'],
-                leftArmed && i < left.length - 1 && 'hidden',
+                side === -1 && armed && i < left.length - 1 && 'hidden',
               )}
             >
               {a.icon}
@@ -189,17 +212,15 @@ export function SwipeRow({ children, right, left = [], className, disabled }: Pr
         </div>
       )}
       <div
+        ref={trackRef}
+        data-swipe-track
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={finish}
         onPointerCancel={finish}
         onClickCapture={onClickCapture}
         className="relative bg-inherit"
-        style={{
-          transform: dx ? `translateX(${dx}px)` : undefined,
-          transition: dragging ? 'none' : 'transform 220ms var(--ease-out-soft)',
-          touchAction: 'pan-y',
-        }}
+        style={{ touchAction: 'pan-y' }}
       >
         {children}
       </div>

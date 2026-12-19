@@ -31,7 +31,7 @@ export function WorkoutCard({ workout }: WorkoutCardProps) {
   // neither value was ever applied.
   return (
     <Link href={`/workouts/${workout.id}`} className="block">
-      <Card className="flex gap-0 p-0 overflow-hidden hover:shadow-md transition-shadow active:scale-[0.99]">
+      <Card className="flex gap-0 p-0 overflow-hidden transition-transform active:scale-[0.99]">
         <div className="w-1.5 shrink-0 rounded-l-2xl" style={{ backgroundColor: color }} />
         <div className="flex-1 px-3 py-2.5 min-w-0">
           <div className="flex items-center justify-between gap-2">

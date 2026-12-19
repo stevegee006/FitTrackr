@@ -4,7 +4,6 @@ import { useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/providers/AuthProvider';
-import { useTheme } from '@/providers/ThemeProvider';
 import { todayString, addDays } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -608,7 +607,6 @@ function AiProviderInfoPopover() {
 
 export function SettingsTab() {
   const queryClient = useQueryClient();
-  const { isDark, toggle } = useTheme();
 
   const { data, isLoading } = useQuery({
     queryKey: ['settings'],
@@ -652,14 +650,6 @@ export function SettingsTab() {
     },
   });
 
-  const darkModeMutation = useMutation({
-    mutationFn: (dark: boolean) =>
-      apiFetch('/users/me/settings', { method: 'PUT', body: JSON.stringify({ darkMode: dark }) }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['settings'] });
-    },
-  });
-
   function handleSaveAiKey(provider: AiProvider, key: string) {
     if (!key.trim()) return;
     const keyMap: Record<AiProvider, string> = {
@@ -678,40 +668,13 @@ export function SettingsTab() {
     mutation.mutate({ aiProvider: provider });
   }
 
-
-  function handleToggleDarkMode() {
-    const newDark = !isDark;
-    toggle();
-    darkModeMutation.mutate(newDark);
-  }
-
   if (isLoading) {
     return <div className="flex justify-center py-12"><Spinner /></div>;
   }
 
   return (
     <div className="space-y-6">
-      <Card className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-semibold">Dark Mode</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Switch between light and dark theme</p>
-          </div>
-          <button
-            onClick={handleToggleDarkMode}
-            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-              isDark ? 'bg-indigo-600' : 'bg-gray-300 dark:bg-gray-600'
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                isDark ? 'translate-x-6' : 'translate-x-1'
-              }`}
-            />
-          </button>
-        </div>
-      </Card>
-
+      {/* Dark Mode moved to Me › Appearance (Round 4, Phase K). */}
       <Card className="space-y-4">
         <div className="flex items-center gap-1.5">
           <h2 className="font-semibold">AI Provider</h2>
@@ -728,7 +691,7 @@ export function SettingsTab() {
               onClick={() => handleSwitchProvider(value)}
               className={`rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
                 aiProvider === value
-                  ? 'bg-indigo-600 text-white'
+                  ? 'bg-indigo-600 text-on-accent'
                   : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600'
               }`}
             >
@@ -810,7 +773,7 @@ export function SettingsTab() {
               aria-pressed={preferredUnits === unit}
               className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
                 preferredUnits === unit
-                  ? 'bg-indigo-600 text-white'
+                  ? 'bg-indigo-600 text-on-accent'
                   : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600'
               }`}
             >
@@ -1446,7 +1409,7 @@ function PlateSettingsCard({ isImperial }: { isImperial: boolean }) {
                 onClick={() => (isImperial ? togglePlateLbs(plate) : togglePlateKg(plate))}
                 className={`rounded-full px-3 py-1 text-sm font-medium transition-colors ${
                   active
-                    ? 'bg-indigo-600 text-white'
+                    ? 'bg-indigo-600 text-on-accent'
                     : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-400 dark:hover:bg-gray-600'
                 }`}
               >

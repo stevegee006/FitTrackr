@@ -14,6 +14,7 @@ import { MenuRow } from '@/components/ui/MenuRow';
 import { GenerateProgramSheet, nextMonday } from '@/components/plan/GenerateProgramSheet';
 import { DAY_NAMES, ProgramDaySheet } from '@/components/plan/ProgramDaySheet';
 import { programSchedule } from '@/lib/program-schedule';
+import { programFirstDay, SHORT_TYPE } from '@/lib/calendar-plan';
 import { invalidatePrograms, useProgramEdit } from '@/lib/use-program-edit';
 import { addDays, todayString } from '@/lib/utils';
 import { useFeedback } from '@/providers/FeedbackProvider';
@@ -56,24 +57,13 @@ function describeEdit(edit: Record<string, any>, matched: number): string {
 
 type DayState = 'done' | 'missed' | 'today' | 'upcoming' | 'before';
 
-/**
- * The first day the program could have been trained: the chosen start date,
- * or — for programs made before start dates existed — the day it was
- * created. Days before it are blank, not "missed" (Round 3, I).
- */
-export function programFirstDay(p: Pick<Program, 'startsOn' | 'createdAt'>): string {
-  if (p.startsOn) return p.startsOn;
-  return new Date(p.createdAt).toLocaleDateString('en-CA');
-}
-
-/** Short day-cell labels that fit a 1/7-width cell (no "Uppe", "Lowe"). */
-const SHORT_TYPE: Record<string, string> = {
-  PUSH: 'Push', PULL: 'Pull', LEGS: 'Legs', UPPER: 'Upper', LOWER: 'Lower',
-  FULL_BODY: 'Full', CARDIO: 'Cardio', CUSTOM: 'Other',
-};
+// Moved to lib/calendar-plan with the Schedule calendar (Round 4, L); kept
+// exported here for the existing importers.
+export { programFirstDay };
 
 /**
- * Plan › Program (Round 2, F.2).
+ * Plan › Program (Round 2, F.2; the second segment since Round 4, L.1 —
+ * Schedule is Plan's default).
  *
  * Each program opens on the CURRENT week with today's day highlighted; the
  * day strip shows done / missed / today / upcoming; a day opens in a half

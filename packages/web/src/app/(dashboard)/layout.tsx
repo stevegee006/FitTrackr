@@ -4,6 +4,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { useRouter, usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { TabBar, ChromeState } from '@/components/layout/TabBar';
+import { MotionState } from '@/components/layout/MotionState';
 import { EdgeSwipeBack } from '@/components/layout/EdgeSwipeBack';
 import { StartSheetProvider } from '@/components/start/StartSheet';
 import { FeedbackProvider } from '@/providers/FeedbackProvider';
@@ -37,7 +38,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="flex min-h-dvh items-center justify-center">
         <Spinner />
       </div>
     );
@@ -51,7 +52,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <FeedbackProvider>
     <RestTimerProvider>
     <StartSheetProvider>
-    <div className="min-h-screen">
+    <div className="min-h-dvh">
       {/* Status-bar scrim. viewport-fit=cover lets the page paint under the
           clock/signal/battery, so scrolled content collided with them.
           Opaque across the inset, then fades out over 1.5rem so content
@@ -81,6 +82,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </main>
       <div aria-hidden className="ft-bottom-fade" />
       <ChromeState />
+      <MotionState />
       <EdgeSwipeBack />
       <TabBar />
       <SessionDock />

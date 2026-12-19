@@ -5,6 +5,7 @@ import { Camera, ChevronRight, LogOut, Settings, Shield, Wrench } from 'lucide-r
 import { useAuth } from '@/providers/AuthProvider';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { MeGroup, ProfileFields } from '@/components/me/MeSections';
+import { AppearanceRow } from '@/components/me/AppearanceSheet';
 
 /**
  * Me: one grouped list.
@@ -27,7 +28,7 @@ export default function MePage() {
       <div className="flex items-center gap-4 px-1">
         <span
           aria-hidden
-          className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-indigo-400 to-indigo-600 text-xl font-bold text-white accent-glow"
+          className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-b from-indigo-400 to-indigo-600 text-xl font-bold text-on-accent accent-glow"
         >
           {initial}
         </span>
@@ -40,6 +41,7 @@ export default function MePage() {
       <ProfileFields />
 
       <MeGroup title="More">
+        <AppearanceRow />
         <MeLink href="/profile/photos" icon={<Camera className="h-4 w-4" />} label="Progress photos" />
         <MeLink href="/profile/settings" icon={<Settings className="h-4 w-4" />} label="Settings" detail="Units, AI, plates, import & export" />
         <MeLink href="/profile/security" icon={<Shield className="h-4 w-4" />} label="Security" detail="Passkeys, password" />

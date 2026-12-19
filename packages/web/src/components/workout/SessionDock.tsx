@@ -1,5 +1,6 @@
 'use client';
 
+import { haptic } from '@/lib/native';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -70,7 +71,7 @@ export function SessionDock() {
       const dx = e.clientX - s.x;
       const dy = e.clientY - s.y;
       if (dx < -90 && Math.abs(dy) < 60) {
-        try { navigator.vibrate?.(10); } catch { /* unsupported */ }
+        haptic();
         stop();
       } else if (dy < -40 && Math.abs(dx) < 40) {
         expand();

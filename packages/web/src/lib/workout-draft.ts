@@ -1,5 +1,5 @@
 import { apiFetch } from '@/lib/api-client';
-import { roundToLoadable, type Units } from '@/lib/units';
+import { displayWeight, roundToLoadable, type Units } from '@/lib/units';
 import { inferExerciseDetails } from '@/lib/infer-exercise';
 import { parseProgramTarget } from '@/lib/program-target';
 import { WORKOUT_TYPE_LABELS } from '@fittrackr/shared';
@@ -195,8 +195,14 @@ export async function resolveExercise(ex: DraftExercise, workoutType: WorkoutTyp
       /* fall through to name */
     }
   }
-  const found = await apiFetch<{ data: Exercise[] }>(`/exercises?search=${encodeURIComponent(ex.name)}&limit=5`);
-  if (found.data[0]) return found.data[0];
+  const found = await apiFetch<{ data: Exercise[] }>(`/exercises?search=${encodeURIComponent(ex.name)}&limit=10`);
+  // The exact name first: a search for "Bulgarian Split Squat" can rank
+  // "Dumbbell Bulgarian Split Squat" (no history) above the one you log
+  // (Round 4, M). Your own exercise beats the library's on a tie.
+  const want = ex.name.trim().toLowerCase();
+  const exact = found.data.filter((e) => e.name.trim().toLowerCase() === want);
+  const pick = exact.find((e) => e.createdByUserId) ?? exact[0] ?? found.data[0];
+  if (pick) return pick;
   const inferred = inferExerciseDetails(ex.name, workoutType);
   const created = await apiFetch<{ data: Exercise }>('/exercises', {
     method: 'POST',
@@ -402,6 +408,13 @@ export async function createFromDraft(
         // The same lookup the preview showed (Round 3, I.1).
         const load = await fetchStartingLoad(match.id, draft.logDate, { excludeWorkoutId: workoutId });
         const weightKg = startingWeight(load, draft.loadMultiplier, opts.units);
+        // Say where a borrowed weight came from in the workout too, not only
+        // in the preview (Round 4, M).
+        if (load.source === 'suggested' && load.suggestion && weightKg != null) {
+          const sg = load.suggestion;
+          const loadNote = `From ${sg.fromName} ${displayWeight(sg.sourceWeightKg, opts.units)}${sg.sourceReps != null ? ` × ${sg.sourceReps}` : ''}`.slice(0, 255);
+          exercisePlan[match.id] = { ...(exercisePlan[match.id] ?? { name: ex.name.slice(0, 255) }), loadNote };
+        }
         working = Array.from({ length: ex.sets }, () => ({
           ...emptySet(),
           reps: target.reps,

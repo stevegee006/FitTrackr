@@ -21,39 +21,97 @@
    `dark:bg-gray-900` card and `bg-indigo-600` button moves to the new look
    at once, and a component that has not been touched still matches.
 
-   Green (`emerald-*`) is NOT remapped — it is reserved for done/success, and
-   the places that used it as a button colour were changed by hand. */
+   Green (`emerald-*`) is reserved for done/success, and the places that used
+   it as a button colour were changed by hand.
+
+   ── Appearance (Round 4, Phase K) ─────────────────────────────────────────
+   Every ramp below resolves through a plain custom property, switched by
+   attributes on <html> (set before first paint by the inline script in
+   app/layout.tsx, then by `providers/ThemeProvider`):
+
+     data-bg      aurora | ocean | ember | forest | graphite | black
+                  → --gray-50…950, --bg-0, --surface, --surface-2,
+                    --glass-solid, --glass-base(-strong), --ambient-1…3,
+                    --theme-color (light and .dark values each)
+     data-accent  indigo | blue | teal | green | amber | orange | pink | red
+                  | match (the background's lead colour)
+                  → --accent-50…950, --accent, --accent-strong, --accent-soft,
+                    --accent-glow, --on-accent
+     data-glass   clear | frosted | solid → --glass-tint(-strong), --glass-blur
+     data-motion  off | subtle (motion CSS keys off it; no colours)
+     .dark        the mode; True Black always carries it
+
+   So `bg-indigo-500` is "the accent", `bg-gray-900` "the surface of this
+   background", and a change of attribute retints the whole app at once. The
+   accent and background blocks further down are GENERATED with a contrast
+   check (Phase K report): body text >= 4.5:1, muted text >= 4.5:1, accent text
+   >= 4.5:1, accent UI >= 3:1 and --on-accent >= 4.5:1 on accent-500, -600 and
+   the middle of the 400→600 button gradient, for every combination. Hand-edit
+   a value and the check no longer holds.
+
+   Semantic colours stay put: emerald = done, amber = warm-up, rose = delete,
+   the workout-type colours. emerald and rose go through --done-* / --delete-*
+   only so that a Green accent can move "done" toward teal and a Red accent
+   can move "delete" toward crimson, keeping them apart from the accent. */
 @theme {
-  --color-gray-50: #f6f7fc;
-  --color-gray-100: #eef1fa; /* paper */
-  --color-gray-200: #dde1ec;
-  --color-gray-300: #c0c5d4;
-  --color-gray-400: #9198ae;
-  --color-gray-500: #6b7289;
-  --color-gray-600: #4a5168;
-  --color-gray-700: #2a3047;
-  --color-gray-800: #181d30;
-  --color-gray-900: #0e1220; /* solid surface */
-  --color-gray-950: #070a14; /* ink */
+  --color-gray-50: var(--gray-50);
+  --color-gray-100: var(--gray-100); /* paper */
+  --color-gray-200: var(--gray-200);
+  --color-gray-300: var(--gray-300);
+  --color-gray-400: var(--gray-400);
+  --color-gray-500: var(--gray-500);
+  --color-gray-600: var(--gray-600);
+  --color-gray-700: var(--gray-700);
+  --color-gray-800: var(--gray-800);
+  --color-gray-900: var(--gray-900); /* solid surface */
+  --color-gray-950: var(--gray-950); /* ink */
 
-  --color-indigo-50: #eff0fe;
-  --color-indigo-100: #e1e3fd;
-  --color-indigo-200: #c7c9fb;
-  --color-indigo-300: #a6a9f8;
-  --color-indigo-400: #8c90f7;
-  --color-indigo-500: #6e73f5; /* accent */
-  --color-indigo-600: #5d61e8;
-  --color-indigo-700: #4b4ed0;
-  --color-indigo-800: #3d40a8;
-  --color-indigo-900: #353886;
-  --color-indigo-950: #1f2050;
+  --color-indigo-50: var(--accent-50);
+  --color-indigo-100: var(--accent-100);
+  --color-indigo-200: var(--accent-200);
+  --color-indigo-300: var(--accent-300);
+  --color-indigo-400: var(--accent-400);
+  --color-indigo-500: var(--accent-500); /* the accent */
+  --color-indigo-600: var(--accent-600);
+  --color-indigo-700: var(--accent-700);
+  --color-indigo-800: var(--accent-800);
+  --color-indigo-900: var(--accent-900);
+  --color-indigo-950: var(--accent-950);
 
-  --color-accent: #6e73f5;
+  --color-emerald-50: var(--done-50);
+  --color-emerald-100: var(--done-100);
+  --color-emerald-200: var(--done-200);
+  --color-emerald-300: var(--done-300);
+  --color-emerald-400: var(--done-400);
+  --color-emerald-500: var(--done-500);
+  --color-emerald-600: var(--done-600);
+  --color-emerald-700: var(--done-700);
+  --color-emerald-800: var(--done-800);
+  --color-emerald-900: var(--done-900);
+  --color-emerald-950: var(--done-950);
+
+  --color-rose-50: var(--delete-50);
+  --color-rose-100: var(--delete-100);
+  --color-rose-200: var(--delete-200);
+  --color-rose-300: var(--delete-300);
+  --color-rose-400: var(--delete-400);
+  --color-rose-500: var(--delete-500);
+  --color-rose-600: var(--delete-600);
+  --color-rose-700: var(--delete-700);
+  --color-rose-800: var(--delete-800);
+  --color-rose-900: var(--delete-900);
+  --color-rose-950: var(--delete-950);
+
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  /* `text-on-accent`: the label colour for anything filled with the accent. */
+  --color-on-accent: var(--on-accent);
   --color-done: var(--done);
   --color-warmup: var(--warmup);
   --color-alert: var(--alert);
-  --color-ink: #070a14;
-  --color-paper: #eef1fa;
+  --color-ink: var(--gray-950);
+  --color-paper: var(--gray-100);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-hairline: var(--hairline);
@@ -62,18 +120,22 @@
   --radius-control: 14px;
 
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* One motion scale (Round 4, J.3): taps 120, small UI 180, sheets 300, one
+     curve — the iOS sheet curve. */
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-tap: 120ms;
+  --dur-ui: 180ms;
+  --dur-sheet: 300ms;
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 :root {
-  /* Light: paper ground, frosted white glass. */
-  --bg-0: #eef1fa;
-  --mesh-1: rgba(110, 115, 245, 0.22);
-  --mesh-2: rgba(16, 185, 129, 0.14);
-  --mesh-3: rgba(236, 72, 153, 0.12);
+  /* Light: paper ground, frosted white glass. The ground, surfaces, glass base
+     and ambient colours come from the data-bg blocks below. */
+  --mesh-1: var(--ambient-1);
+  --mesh-2: var(--ambient-2);
+  --mesh-3: var(--ambient-3);
 
-  --surface: #ffffff;
-  --surface-2: #f3f5fb;
   --hairline: rgba(14, 18, 32, 0.08);
 
   --glass-fill: rgba(255, 255, 255, 0.55);
@@ -81,33 +143,23 @@
   --glass-stroke: rgba(255, 255, 255, 0.85);
   --glass-highlight: rgba(255, 255, 255, 0.95);
   --glass-shadow: 0 10px 40px -12px rgba(31, 32, 80, 0.25);
-  --glass-solid: #f8f9fd;
-  /* Round 2: a real base tint under the blur, not white-on-nothing. */
-  --glass-tint: rgba(250, 251, 255, 0.62);
-  --glass-tint-strong: rgba(250, 251, 255, 0.9);
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0));
   --sheet-scrim: rgba(20, 24, 48, 0.35);
 
-  --accent-glow: rgba(110, 115, 245, 0.35);
-  --done: #10b981;
-  --warmup: #d98a14;
-  --alert: #e0496f;
+  /* Semantic text on paper: deep enough for 4.5:1 (the old #10b981,
+     #d98a14 and #e0496f read 2.5–3.9:1 on white). */
+  --done: #047857;
+  --warmup: #b45309;
+  --alert: #be123c;
 
   /* Status-bar scrim (see the dashboard layout). */
-  --scrim: #eef1fa;
+  --scrim: var(--bg-0);
 }
 
 .dark {
   /* Dark: ink ground, white-on-ink glass. The recipe from the deck: white fill
      15% fading to 5%, blur 24 with saturate 180%, 1px white edge at 17%, a
      bright 1px top highlight. */
-  --bg-0: #070a14;
-  --mesh-1: rgba(99, 102, 241, 0.3);
-  --mesh-2: rgba(16, 185, 129, 0.18);
-  --mesh-3: rgba(236, 72, 153, 0.15);
-
-  --surface: #0e1220;
-  --surface-2: #161b2e;
   --hairline: rgba(255, 255, 255, 0.07);
 
   --glass-fill: rgba(255, 255, 255, 0.05);
@@ -115,22 +167,536 @@
   --glass-stroke: rgba(255, 255, 255, 0.17);
   --glass-highlight: rgba(255, 255, 255, 0.28);
   --glass-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.65);
-  --glass-solid: #121726;
-  --glass-tint: rgba(14, 18, 34, 0.62);
-  --glass-tint-strong: rgba(16, 20, 36, 0.88);
   --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0));
   --sheet-scrim: rgba(3, 5, 12, 0.55);
 
-  --accent-glow: rgba(110, 115, 245, 0.45);
   --done: #4ade9f;
   --warmup: #f5b451;
   --alert: #f47a9b;
+}
 
-  --scrim: #070a14;
+/* ── Appearance tokens (Round 4, Phase K) ───────────────────────────────────
+   Derived accent tokens, the glass levels, then the generated per-accent and
+   per-background blocks. Light values sit on the plain selector, dark ones on
+   `html.dark…` (one class more specific). */
+:root {
+  --accent: var(--accent-500);
+  --accent-strong: var(--accent-600); /* pressed */
+  --accent-soft: color-mix(in srgb, var(--accent-500) 16%, transparent); /* chip ground */
+
+  /* Glass level. Frosted is the default; the tint is the background's own
+     glass base at this opacity. */
+  --glass-tint-a: 62%;
+  --glass-tint-strong-a: 90%;
+  --glass-tint: color-mix(in srgb, var(--glass-base) var(--glass-tint-a), transparent);
+  --glass-tint-strong: color-mix(in srgb, var(--glass-base-strong) var(--glass-tint-strong-a), transparent);
+  /* Blur radius = the platform radius (--glass-radius, 20px on iOS, set by the
+     motion CSS) × the glass level × the background (True Black barely blurs). */
+  --glass-blur-scale: 1;
+  --bg-blur-scale: 1;
+}
+html.dark { --glass-tint-strong-a: 88%; }
+html[data-glass='clear'] {
+  --glass-tint-a: 40%;
+  --glass-tint-strong-a: 74%;
+  --glass-blur-scale: 0.6;
+}
+html[data-glass='solid'] {
+  --glass-tint-a: 100%;
+  --glass-tint-strong-a: 100%;
+  --glass-sheen: none;
+  --glass-blur: none;
+}
+html[data-bg='black'] { --bg-blur-scale: 0.5; }
+
+/* ── Accents (generated: see the Phase K note above) ── */
+:root,
+html[data-accent='indigo'],
+html[data-accent='match'][data-bg='aurora'],
+html[data-accent='match'][data-bg='graphite'],
+html[data-accent='match'][data-bg='black'],
+html.dark,
+html.dark:is([data-accent='indigo'], [data-accent='match'][data-bg='aurora'], [data-accent='match'][data-bg='graphite'], [data-accent='match'][data-bg='black']) {
+  --accent-50: #eff0fe;
+  --accent-100: #e1e3fd;
+  --accent-200: #c7c9fb;
+  --accent-300: #a6a9f8;
+  --accent-400: #828cf1;
+  --accent-500: #6366e6;
+  --accent-600: #4942c8;
+  --accent-700: #3d33b5;
+  --accent-800: #322c94;
+  --accent-900: #282673;
+  --accent-950: #1f2050;
+  --on-accent: #ffffff;
+  --accent-glow: rgba(99, 102, 230, 0.35);
+}
+html.dark,
+html.dark:is([data-accent='indigo'], [data-accent='match'][data-bg='aurora'], [data-accent='match'][data-bg='graphite'], [data-accent='match'][data-bg='black']) { --accent-glow: rgba(99, 102, 230, 0.45); }
+html[data-accent='blue'],
+html[data-accent='match'][data-bg='ocean'],
+html.dark:is([data-accent='blue'], [data-accent='match'][data-bg='ocean']) {
+  --accent-50: #f0f6ff;
+  --accent-100: #deebff;
+  --accent-200: #c4dbff;
+  --accent-300: #99c0ff;
+  --accent-400: #5092ff;
+  --accent-500: #176ef3;
+  --accent-600: #0051c2;
+  --accent-700: #0044a7;
+  --accent-800: #003b91;
+  --accent-900: #02327a;
+  --accent-950: #082658;
+  --on-accent: #ffffff;
+  --accent-glow: rgba(23, 110, 243, 0.35);
+}
+html.dark:is([data-accent='blue'], [data-accent='match'][data-bg='ocean']) { --accent-glow: rgba(23, 110, 243, 0.45); }
+html[data-accent='teal'] {
+  --accent-50: #eef8f6;
+  --accent-100: #d9efeb;
+  --accent-200: #b8e4dc;
+  --accent-300: #88dbcd;
+  --accent-400: #00a696;
+  --accent-500: #008477;
+  --accent-600: #006257;
+  --accent-700: #005249;
+  --accent-800: #00463e;
+  --accent-900: #003a34;
+  --accent-950: #00312b;
+  --on-accent: #ffffff;
+  --accent-glow: rgba(0, 132, 119, 0.35);
+}
+html.dark:is([data-accent='teal']) {
+  --accent-50: #eef8f6;
+  --accent-100: #d9efeb;
+  --accent-200: #b8e4dc;
+  --accent-300: #88dbcd;
+  --accent-400: #49d0be;
+  --accent-500: #00b9a6;
+  --accent-600: #00a292;
+  --accent-700: #008275;
+  --accent-800: #006257;
+  --accent-900: #00524a;
+  --accent-950: #00312b;
+  --on-accent: #001b17;
+  --accent-glow: rgba(0, 185, 166, 0.45);
+}
+html[data-accent='green'],
+html[data-accent='match'][data-bg='forest'] {
+  --accent-50: #eff9ee;
+  --accent-100: #ddf0da;
+  --accent-200: #c0e5bb;
+  --accent-300: #9ce194;
+  --accent-400: #41a938;
+  --accent-500: #0d8800;
+  --accent-600: #076600;
+  --accent-700: #055600;
+  --accent-800: #034900;
+  --accent-900: #023d00;
+  --accent-950: #023400;
+  --on-accent: #ffffff;
+  --accent-glow: rgba(13, 136, 0, 0.35);
+}
+html.dark:is([data-accent='green'], [data-accent='match'][data-bg='forest']) {
+  --accent-50: #eff9ee;
+  --accent-100: #ddf0da;
+  --accent-200: #c0e5bb;
+  --accent-300: #9ce194;
+  --accent-400: #76dc6c;
+  --accent-500: #46c63b;
+  --accent-600: #2bb220;
+  --accent-700: #0e8e00;
+  --accent-800: #076600;
+  --accent-900: #095603;
+  --accent-950: #023400;
+  --on-accent: #071b05;
+  --accent-glow: rgba(70, 198, 59, 0.45);
+}
+html[data-accent='amber'] {
+  --accent-50: #fcf4eb;
+  --accent-100: #f8e7d3;
+  --accent-200: #f4d3ad;
+  --accent-300: #ffc581;
+  --accent-400: #ce8400;
+  --accent-500: #a46800;
+  --accent-600: #7a4c00;
+  --accent-700: #684000;
+  --accent-800: #5a3700;
+  --accent-900: #4c2d00;
+  --accent-950: #3c2300;
+  --on-accent: #ffffff;
+  --accent-glow: rgba(164, 104, 0, 0.35);
+}
+html.dark:is([data-accent='amber']) {
+  --accent-50: #fcf4eb;
+  --accent-100: #f8e7d3;
+  --accent-200: #f4d3ad;
+  --accent-300: #ffc581;
+  --accent-400: #ffb350;
+  --accent-500: #f69e00;
+  --accent-600: #db8c00;
+  --accent-700: #aa6c00;
+  --accent-800: #754800;
+  --accent-900: #633d00;
+  --accent-950: #3c2300;
+  --on-accent: #221200;
+  --accent-glow: rgba(246, 158, 0, 0.45);
+}
+html[data-accent='orange'],
+html[data-accent='match'][data-bg='ember'] {
+  --accent-50: #fff3ed;
+  --accent-100: #ffe3d6;
+  --accent-200: #ffcdb4;
+  --accent-300: #ffb590;
+  --accent-400: #ef6e15;
+  --accent-500: #c15500;
+  --accent-600: #903d00;
+  --accent-700: #7b3300;
+  --accent-800: #6b2c00;
+  --accent-900: #5b2400;
+  --accent-950: #471a00;
+  --on-accent: #ffffff;
+  --accent-glow: rgba(193, 85, 0, 0.35);
+}
+html.dark:is([data-accent='orange'], [data-accent='match'][data-bg='ember']) {
+  --accent-50: #fff3ed;
+  --accent-100: #ffe3d6;
+  --accent-200: #ffcdb4;
+  --accent-300: #ffb590;
+  --accent-400: #ff9b66;
+  --accent-500: #fc7100;
+  --accent-600: #de6200;
+  --accent-700: #b34e00;
+  --accent-800: #873900;
+  --accent-900: #732f00;
+  --accent-950: #471a00;
+  --on-accent: #280d02;
+  --accent-glow: rgba(252, 113, 0, 0.45);
+}
+html[data-accent='pink'],
+html.dark:is([data-accent='pink']) {
+  --accent-50: #fff1f6;
+  --accent-100: #ffe0eb;
+  --accent-200: #ffc7dc;
+  --accent-300: #ffa2c7;
+  --accent-400: #ee63a3;
+  --accent-500: #d62d86;
+  --accent-600: #b8006e;
+  --accent-700: #a0005f;
+  --accent-800: #8a1153;
+  --accent-900: #781c4b;
+  --accent-950: #4b0d2c;
+  --on-accent: #ffffff;
+  --accent-glow: rgba(214, 45, 134, 0.35);
+}
+html.dark:is([data-accent='pink']) { --accent-glow: rgba(214, 45, 134, 0.45); }
+html[data-accent='red'],
+html.dark:is([data-accent='red']) {
+  --accent-50: #fff2f1;
+  --accent-100: #ffe2df;
+  --accent-200: #ffcac5;
+  --accent-300: #ffa49c;
+  --accent-400: #f7635e;
+  --accent-500: #e02b32;
+  --accent-600: #c1001d;
+  --accent-700: #a80017;
+  --accent-800: #910f18;
+  --accent-900: #7f1c1d;
+  --accent-950: #4f0d0e;
+  --on-accent: #ffffff;
+  --accent-glow: rgba(224, 43, 50, 0.35);
+}
+html.dark:is([data-accent='red']) { --accent-glow: rgba(224, 43, 50, 0.45); }
+
+/* ── Backgrounds (generated) ── */
+:root,
+html[data-bg='aurora'] {
+  --gray-50: #f6f7fc;
+  --gray-100: #eef1fa;
+  --gray-200: #dde1ec;
+  --gray-300: #c0c5d4;
+  --gray-400: #9198ae;
+  --gray-500: #5b6279;
+  --gray-600: #4a5168;
+  --gray-700: #2a3047;
+  --gray-800: #181d30;
+  --gray-900: #0e1220;
+  --gray-950: #070a14;
+  --bg-0: #eef1fa;
+  --surface: #ffffff;
+  --surface-2: #f3f5fb;
+  --glass-solid: #f8f9fd;
+  --glass-base: #fafbff;
+  --glass-base-strong: #fafbff;
+  --ambient-1: rgba(110, 115, 245, 0.14);
+  --ambient-2: rgba(16, 185, 129, 0.14);
+  --ambient-3: rgba(236, 72, 153, 0.12);
+  --theme-color: #eef1fa;
+}
+html.dark,
+html.dark[data-bg='aurora'] {
+  --gray-500: #6b7289;
+  --bg-0: #070a14;
+  --surface: #0e1220;
+  --surface-2: #161b2e;
+  --glass-solid: #121726;
+  --glass-base: #0e1222;
+  --glass-base-strong: #101424;
+  --ambient-1: rgba(99, 102, 241, 0.3);
+  --ambient-2: rgba(16, 185, 129, 0.18);
+  --ambient-3: rgba(236, 72, 153, 0.15);
+  --theme-color: #070a14;
+}
+html[data-bg='ocean'] {
+  --gray-50: #f3f8fd;
+  --gray-100: #e9f3fc;
+  --gray-200: #d7e3ef;
+  --gray-300: #b7c8d8;
+  --gray-400: #839cb4;
+  --gray-500: #4c667e;
+  --gray-600: #3a556e;
+  --gray-700: #18334d;
+  --gray-800: #072035;
+  --gray-900: #041424;
+  --gray-950: #020b17;
+  --bg-0: #e9f3fc;
+  --surface: #ffffff;
+  --surface-2: #f0f6fd;
+  --glass-solid: #f6fafe;
+  --glass-base: #f8fcff;
+  --glass-base-strong: #f8fcff;
+  --ambient-1: rgba(59, 130, 246, 0.14);
+  --ambient-2: rgba(20, 184, 166, 0.14);
+  --ambient-3: rgba(56, 189, 248, 0.14);
+  --theme-color: #e9f3fc;
+}
+html.dark[data-bg='ocean'] {
+  --gray-500: #5c768f;
+  --bg-0: #020b17;
+  --surface: #041424;
+  --surface-2: #051e33;
+  --glass-solid: #06192a;
+  --glass-base: #021426;
+  --glass-base-strong: #031628;
+  --ambient-1: rgba(37, 99, 235, 0.34);
+  --ambient-2: rgba(20, 184, 166, 0.22);
+  --ambient-3: rgba(14, 116, 144, 0.2);
+  --theme-color: #020b17;
+}
+html[data-bg='ember'] {
+  --gray-50: #faf7f5;
+  --gray-100: #f6f0ee;
+  --gray-200: #e7dfdd;
+  --gray-300: #cdc3c0;
+  --gray-400: #a39590;
+  --gray-500: #6d5e59;
+  --gray-600: #5d4e49;
+  --gray-700: #3c2e29;
+  --gray-800: #271b17;
+  --gray-900: #19100d;
+  --gray-950: #0f0907;
+  --bg-0: #f6f0ee;
+  --surface: #ffffff;
+  --surface-2: #f8f4f3;
+  --glass-solid: #fbf9f8;
+  --glass-base: #fdfbfa;
+  --glass-base-strong: #fdfbfa;
+  --ambient-1: rgba(249, 115, 22, 0.14);
+  --ambient-2: rgba(239, 68, 68, 0.14);
+  --ambient-3: rgba(245, 158, 11, 0.12);
+  --theme-color: #f6f0ee;
+}
+html.dark[data-bg='ember'] {
+  --gray-500: #7e6f6a;
+  --bg-0: #0f0907;
+  --surface: #19100d;
+  --surface-2: #251915;
+  --glass-solid: #1f1512;
+  --glass-base: #1a100d;
+  --glass-base-strong: #1c120f;
+  --ambient-1: rgba(234, 88, 12, 0.26);
+  --ambient-2: rgba(220, 38, 38, 0.22);
+  --ambient-3: rgba(245, 158, 11, 0.1);
+  --theme-color: #0f0907;
+}
+html[data-bg='forest'] {
+  --gray-50: #f5f8f6;
+  --gray-100: #edf3ee;
+  --gray-200: #dce3de;
+  --gray-300: #bfc8c1;
+  --gray-400: #8f9d92;
+  --gray-500: #58675c;
+  --gray-600: #47574b;
+  --gray-700: #26362a;
+  --gray-800: #152218;
+  --gray-900: #0c160e;
+  --gray-950: #060c07;
+  --bg-0: #edf3ee;
+  --surface: #ffffff;
+  --surface-2: #f2f6f3;
+  --glass-solid: #f7faf8;
+  --glass-base: #f9fcfa;
+  --glass-base-strong: #f9fcfa;
+  --ambient-1: rgba(101, 163, 13, 0.14);
+  --ambient-2: rgba(22, 163, 74, 0.14);
+  --ambient-3: rgba(13, 148, 136, 0.1);
+  --theme-color: #edf3ee;
+}
+html.dark[data-bg='forest'] {
+  --gray-500: #68776c;
+  --bg-0: #060c07;
+  --surface: #0c160e;
+  --surface-2: #132016;
+  --glass-solid: #101b13;
+  --glass-base: #0b160e;
+  --glass-base-strong: #0d1810;
+  --ambient-1: rgba(77, 124, 15, 0.26);
+  --ambient-2: rgba(22, 163, 74, 0.2);
+  --ambient-3: rgba(13, 148, 136, 0.12);
+  --theme-color: #060c07;
+}
+html[data-bg='graphite'] {
+  --gray-50: #f7f7f7;
+  --gray-100: #f1f1f1;
+  --gray-200: #e1e1e1;
+  --gray-300: #c5c5c5;
+  --gray-400: #999999;
+  --gray-500: #666666;
+  --gray-600: #525252;
+  --gray-700: #313131;
+  --gray-800: #1e1e1e;
+  --gray-900: #131313;
+  --gray-950: #0a0a0a;
+  --bg-0: #f1f1f1;
+  --surface: #ffffff;
+  --surface-2: #f5f5f5;
+  --glass-solid: #f9f9f9;
+  --glass-base: #fbfbfb;
+  --glass-base-strong: #fbfbfb;
+  --ambient-1: rgba(20, 20, 24, 0.05);
+  --ambient-2: rgba(20, 20, 24, 0.035);
+  --ambient-3: rgba(20, 20, 24, 0.025);
+  --theme-color: #f1f1f1;
+}
+html.dark[data-bg='graphite'] {
+  --gray-500: #737373;
+  --bg-0: #0a0a0a;
+  --surface: #131313;
+  --surface-2: #1c1c1c;
+  --glass-solid: #181818;
+  --glass-base: #131313;
+  --glass-base-strong: #151515;
+  --ambient-1: rgba(255, 255, 255, 0.06);
+  --ambient-2: rgba(255, 255, 255, 0.035);
+  --ambient-3: rgba(255, 255, 255, 0.025);
+  --theme-color: #0a0a0a;
+}
+html[data-bg='black'] {
+  --gray-50: #f7f7f7;
+  --gray-100: #f1f1f1;
+  --gray-200: #e1e1e1;
+  --gray-300: #c5c5c5;
+  --gray-400: #999999;
+  --gray-500: #6d6d6d;
+  --gray-600: #525252;
+  --gray-700: #313131;
+  --gray-800: #161617;
+  --gray-900: #0c0c0d;
+  --gray-950: #000000;
+  --bg-0: #f1f1f1;
+  --surface: #ffffff;
+  --surface-2: #f5f5f5;
+  --glass-solid: #f9f9f9;
+  --glass-base: #fbfbfb;
+  --glass-base-strong: #fbfbfb;
+  --ambient-1: rgba(0, 0, 0, 0);
+  --ambient-2: rgba(0, 0, 0, 0);
+  --ambient-3: rgba(0, 0, 0, 0);
+  --theme-color: #f1f1f1;
+}
+html.dark[data-bg='black'] {
+  --gray-500: #737373;
+  --bg-0: #000000;
+  --surface: #0c0c0d;
+  --surface-2: #121213;
+  --glass-solid: #0e0e0f;
+  --glass-base: #0c0c0d;
+  --glass-base-strong: #0e0e0f;
+  --ambient-1: rgba(0, 0, 0, 0);
+  --ambient-2: rgba(0, 0, 0, 0);
+  --ambient-3: rgba(0, 0, 0, 0);
+  --theme-color: #000000;
+}
+
+/* ── Semantic shifts (generated) ── */
+:root {
+  --done-50: oklch(97.9% 0.021 166.11);
+  --done-100: oklch(95% 0.052 163.05);
+  --done-200: oklch(90.5% 0.093 164.15);
+  --done-300: oklch(84.5% 0.143 164.98);
+  --done-400: oklch(76.5% 0.177 163.22);
+  --done-500: oklch(69.6% 0.17 162.48);
+  --done-600: oklch(59.6% 0.145 163.22);
+  --done-700: oklch(50.8% 0.118 165.61);
+  --done-800: oklch(43.2% 0.095 166.91);
+  --done-900: oklch(37.8% 0.077 168.94);
+  --done-950: oklch(26.2% 0.051 172.55);
+  --delete-50: oklch(96.9% 0.015 12.42);
+  --delete-100: oklch(94.1% 0.03 12.58);
+  --delete-200: oklch(89.2% 0.058 10);
+  --delete-300: oklch(81% 0.117 11.64);
+  --delete-400: oklch(71.2% 0.194 13.43);
+  --delete-500: oklch(64.5% 0.246 16.44);
+  --delete-600: oklch(58.6% 0.253 17.59);
+  --delete-700: oklch(51.4% 0.222 16.93);
+  --delete-800: oklch(45.5% 0.188 13.7);
+  --delete-900: oklch(41% 0.159 10.27);
+  --delete-950: oklch(27.1% 0.105 12.09);
+}
+html:is([data-accent='green'], [data-accent='match'][data-bg='forest']) {
+  --done-50: oklch(97.9% 0.021 188.11);
+  --done-100: oklch(95% 0.052 185.05);
+  --done-200: oklch(90.5% 0.093 186.15);
+  --done-300: oklch(84.5% 0.143 186.98);
+  --done-400: oklch(76.5% 0.177 185.22);
+  --done-500: oklch(69.6% 0.17 184.48);
+  --done-600: oklch(59.6% 0.145 185.22);
+  --done-700: oklch(50.8% 0.118 187.61);
+  --done-800: oklch(43.2% 0.095 188.91);
+  --done-900: oklch(37.8% 0.077 190.94);
+  --done-950: oklch(26.2% 0.051 194.55);
+}
+html[data-accent='red'] {
+  --delete-50: oklch(96.9% 0.015 348.42);
+  --delete-100: oklch(94.1% 0.03 348.58);
+  --delete-200: oklch(89.2% 0.058 346);
+  --delete-300: oklch(81% 0.117 347.64);
+  --delete-400: oklch(71.2% 0.194 349.43);
+  --delete-500: oklch(64.5% 0.246 352.44);
+  --delete-600: oklch(58.6% 0.253 353.58);
+  --delete-700: oklch(51.4% 0.222 352.94);
+  --delete-800: oklch(45.5% 0.188 349.7);
+  --delete-900: oklch(41% 0.159 346.27);
+  --delete-950: oklch(27.1% 0.105 348.09);
+}
+
+/* True Black: the OLED ground. Always dark (the inline script adds .dark). */
+html.dark[data-bg='black'] { --hairline: rgba(255, 255, 255, 0.09); }
+html.dark:is([data-accent='green'], [data-accent='match'][data-bg='forest']) { --done: #00ddc9; }
+html:not(.dark):is([data-accent='green'], [data-accent='match'][data-bg='forest']) { --done: #00766f; }
+html.dark[data-accent='red'] { --alert: #e57ec4; }
+html:not(.dark)[data-accent='red'] { --alert: #b41a71; }
+
+/* Labels on the accent. New code writes `text-on-accent`; the ~40 older
+   `bg-indigo-… text-white` / gradient buttons spread across the app are
+   caught here, so an Amber or Green accent gets its dark label everywhere
+   without touching every file. (Unlayered, so it outranks the utility.) */
+:is(.bg-indigo-400, .bg-indigo-500, .bg-indigo-600, .bg-indigo-700, .from-indigo-400, .from-indigo-500).text-white {
+  color: var(--on-accent);
 }
 
 :root {
-  --glass-blur: blur(28px) saturate(180%);
+  --glass-blur: blur(calc(var(--glass-radius, 28px) * var(--glass-blur-scale, 1) * var(--bg-blur-scale, 1))) saturate(180%);
 
   /* ONE layer stack (Round 2, A.2). Use these, never a bare z-50. */
   --z-chrome: 40;
@@ -161,10 +727,15 @@ html.dark {
  * Chrome while dev looked right (dev is not minified). Written alone, the
  * standard property comes out with the prefix added for Safari. Handoff #155.
  */
+/* In-flow glass (cards, list rows, buttons in sheets): tint and sheen, NO
+   backdrop-filter (Round 4, J.3). Behind an in-flow card there is only the
+   static ambient gradient, where a blur is visually a no-op but still costs a
+   filtered layer per card — a list of them was a dozen on screen. Real blur is
+   kept for the floating surfaces only: tab bar and dock (glass-chrome) and
+   sheets (glass-sheet), so at most ~3 at once. */
 @utility glass {
   background-color: var(--glass-tint);
   background-image: var(--glass-sheen);
-  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-stroke);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
@@ -266,7 +837,9 @@ html[data-docked]:not([data-focus]) .ft-main {
 
 /* A sheet is open: the page recedes a little (iOS depth cue). */
 .ft-page-scale {
-  transition: scale 260ms var(--ease-out-soft), border-radius 260ms var(--ease-out-soft);
+  /* Scale only — the radius is set instantly (transitioning it re-rasterised
+     the whole page and its blurred children every frame). */
+  transition: scale var(--dur-sheet) var(--ease-ios);
   transform-origin: 50% var(--sheet-origin-y, 0px);
 }
 /* `scale`, not `transform`: main's ft-page-in animation holds `transform`
@@ -276,16 +849,24 @@ html[data-sheets] .ft-page-scale {
   border-radius: 24px;
   overflow: hidden;
 }
+/* iOS: no page scale at all — WebKit re-rasterises the page and every glass
+   layer in it while scaling. The dim scrim alone reads fine (Round 4, J.3). */
+html[data-ios][data-sheets] .ft-page-scale { scale: none; border-radius: 0; overflow: visible; }
 @media (prefers-reduced-motion: reduce) {
   .ft-chrome, .ft-page-scale { transition: none; }
   html[data-sheets] .ft-page-scale { scale: none; border-radius: 0; }
 }
 
-/* ── Ambient background ──────────────────────────────────────────────────────
-   Without something behind it, translucent glass on flat black just reads as
-   grey. Three large soft colour fields, drifting on a 60s loop. Radial
-   gradients rather than filter:blur — same look, a fraction of the paint cost,
-   and nothing here uses backdrop-filter on a fixed element (#56). */
+/* ── Ambient background (Round 4, J.3) ────────────────────────────────────
+   Static by default. It used to be three 90vmax blobs drifting forever with
+   will-change: transform — ~5370px square layers at 3x on an iPhone (~115 MB
+   each), and every glass surface above re-blurred every frame because the
+   pixels behind it never stopped moving. Now: ONE viewport-sized fixed layer
+   painted once. Colours come from the theme (--ambient-*, per data-bg).
+
+   "Subtle" motion (data-motion="subtle", opt-in) crossfades a second static
+   layer's OPACITY over 30s — compositor-only — and pauses while a sheet is
+   open, in a workout, while scrolling, and while the tab is hidden. */
 .ft-ambient {
   position: fixed;
   inset: 0;
@@ -293,42 +874,31 @@ html[data-sheets] .ft-page-scale {
      no background of its own, so -1 sits between the html colour and the page. */
   z-index: -1;
   pointer-events: none;
-  overflow: hidden;
-  background: var(--bg-0);
+  background-color: var(--bg-0);
+  background-image:
+    radial-gradient(60vmax 60vmax at 0% 0%, var(--ambient-1, var(--mesh-1)), transparent 70%),
+    radial-gradient(55vmax 55vmax at 100% 35%, var(--ambient-2, var(--mesh-2)), transparent 70%),
+    radial-gradient(65vmax 65vmax at 25% 105%, var(--ambient-3, var(--mesh-3)), transparent 70%);
 }
-.ft-ambient > span {
+.ft-ambient::after {
+  content: '';
   position: absolute;
-  width: 90vmax;
-  height: 90vmax;
-  border-radius: 9999px;
-  will-change: transform;
+  inset: 0;
+  opacity: 0;
+  background-image:
+    radial-gradient(60vmax 60vmax at 20% 10%, var(--ambient-1, var(--mesh-1)), transparent 70%),
+    radial-gradient(55vmax 55vmax at 80% 55%, var(--ambient-2, var(--mesh-2)), transparent 70%),
+    radial-gradient(65vmax 65vmax at 5% 90%, var(--ambient-3, var(--mesh-3)), transparent 70%);
 }
-.ft-ambient > span:nth-child(1) {
-  top: -45vmax;
-  left: -30vmax;
-  background: radial-gradient(closest-side, var(--mesh-1), transparent);
-  animation: ft-drift-1 60s ease-in-out infinite alternate;
+@keyframes ft-ambient-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-.ft-ambient > span:nth-child(2) {
-  top: 10vh;
-  right: -50vmax;
-  background: radial-gradient(closest-side, var(--mesh-2), transparent);
-  animation: ft-drift-2 60s ease-in-out infinite alternate;
+html[data-motion='subtle'] .ft-ambient::after {
+  animation: ft-ambient-fade 30s ease-in-out infinite alternate;
 }
-.ft-ambient > span:nth-child(3) {
-  bottom: -55vmax;
-  left: -10vmax;
-  background: radial-gradient(closest-side, var(--mesh-3), transparent);
-  animation: ft-drift-3 60s ease-in-out infinite alternate;
-}
-@keyframes ft-drift-1 {
-  to { transform: translate(12vmax, 8vmax) scale(1.1); }
-}
-@keyframes ft-drift-2 {
-  to { transform: translate(-14vmax, 10vmax) scale(0.95); }
-}
-@keyframes ft-drift-3 {
-  to { transform: translate(10vmax, -12vmax) scale(1.08); }
+html[data-motion='subtle']:is([data-sheets], [data-focus], [data-scrolling], [data-hidden]) .ft-ambient::after {
+  animation-play-state: paused;
 }
 
 /* ── Motion ──────────────────────────────────────────────────────────────── */
@@ -350,10 +920,6 @@ html[data-sheets] .ft-page-scale {
   45% { transform: scale(1.18); }
   100% { transform: scale(1); }
 }
-@keyframes ft-breathe {
-  0%, 100% { box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 8px 28px -6px var(--accent-glow); }
-  50% { box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 8px 40px 0 var(--accent-glow); }
-}
 @keyframes ft-toast-in {
   from { opacity: 0; transform: translateY(12px) scale(0.98); }
   to { opacity: 1; transform: none; }
@@ -363,20 +929,39 @@ html[data-sheets] .ft-page-scale {
   to { background-position: 200% 0; }
 }
 
-.ft-sheet-in { animation: ft-sheet-in 320ms var(--ease-spring) backwards; }
+.ft-sheet-in { animation: ft-sheet-in var(--dur-sheet) var(--ease-ios) backwards; }
 /* A drag must never become a text selection (Round 3, G.3). Fields and
    anything marked select-text keep normal selection. */
 .ft-sheet-chrome { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .ft-sheet-chrome :is(input, textarea, [contenteditable], .select-text) { -webkit-user-select: text; user-select: text; }
-.ft-fade-in { animation: ft-fade-in 200ms var(--ease-out-soft) both; }
+.ft-fade-in { animation: ft-fade-in var(--dur-ui) var(--ease-ios) both; }
 /* `backwards`, NOT `both`: a held end state leaves main with an identity
    transform MATRIX (not `none`), which makes main the containing block for
    every position:fixed descendant — a fixed dock inside a page then scrolled
    away with the content. */
-.ft-page-in { animation: ft-page-in 260ms var(--ease-out-soft) backwards; }
-.ft-pop { animation: ft-pop 260ms var(--ease-spring); }
-.ft-breathe { animation: ft-breathe 3.2s ease-in-out infinite; }
-.ft-toast-in { animation: ft-toast-in 240ms var(--ease-spring) both; }
+.ft-page-in { animation: ft-page-in var(--dur-ui) var(--ease-ios) backwards; }
+.ft-pop { animation: ft-pop var(--dur-ui) var(--ease-ios); }
+/* The Start button's breathing glow: a ::after layer animating opacity and
+   scale only. The old version animated box-shadow — a repaint every frame,
+   forever, under the blurred tab bar. Off in workout focus. */
+.ft-breathe { position: relative; }
+.ft-breathe::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+  z-index: -1;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, var(--accent-glow), transparent);
+  animation: ft-glow 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes ft-glow {
+  0%, 100% { opacity: 0.45; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+html[data-focus] .ft-breathe::after,
+html[data-sheets] .ft-breathe::after { animation-play-state: paused; }
+.ft-toast-in { animation: ft-toast-in var(--dur-ui) var(--ease-ios) both; }
 
 /* Skeleton placeholder, in place of full-page spinners. */
 .ft-skeleton {
@@ -392,7 +977,8 @@ html[data-sheets] .ft-page-scale {
   .ft-fade-in,
   .ft-page-in,
   .ft-pop,
-  .ft-breathe,
+  .ft-breathe::after,
+  .ft-ambient::after,
   .ft-toast-in,
   .ft-skeleton {
     animation: none !important;
@@ -507,4 +1093,27 @@ html[data-docked]:has([data-focus-dock]) {
 }
 html[data-docked][data-focus]:has([data-focus-dock]) .ft-main {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 52px + var(--dock-h) + 48px);
+}
+
+/* ── Touch and iOS details (Round 4, J.3) ───────────────────────────────── */
+button, a, [role='button'], label, summary {
+  touch-action: manipulation;          /* no double-tap-zoom delay */
+  -webkit-tap-highlight-color: transparent;
+}
+/* Sheet scrim: a light blur on the page behind — but not on iOS, where a
+   full-screen backdrop-filter under a blurred sheet is the costliest layer
+   on screen; the tint alone reads fine there. */
+.ft-scrim { background: var(--sheet-scrim); backdrop-filter: blur(4px); }
+html[data-ios] .ft-scrim { backdrop-filter: none; }
+
+/* iOS: a smaller blur radius — WebKit's backdrop blur cost grows with it. */
+html[data-ios] { --glass-radius: 20px; }
+
+/* Press states: transform and opacity only, never shadow or gradient. */
+.ft-press { transition: transform var(--dur-tap) var(--ease-ios), opacity var(--dur-tap) var(--ease-ios); }
+.ft-press:active { transform: scale(0.97); opacity: 0.9; }
+
+/* Reduced motion: sheets fade instead of slide. */
+@media (prefers-reduced-motion: reduce) {
+  .ft-sheet-in { animation: ft-fade-in var(--dur-ui) linear both !important; }
 }

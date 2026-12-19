@@ -59,7 +59,20 @@ export type ProgramEdit =
       }>;
       weeks?: number[];
     }
-  | { op: 'setWeekNote'; weekNumber: number; note: string };
+  | { op: 'setWeekNote'; weekNumber: number; note: string }
+  | {
+      /**
+       * Move one planned session to another day (Round 4, L.2 — the calendar's
+       * drag and "Move to…"). `week` is the program week number, `dayOfWeek`
+       * 1 = Mon. Weeks may differ (Saturday of week 3 → Monday of week 4). A
+       * target day that already has a session SWAPS with it rather than being
+       * overwritten — two sessions on one day is not something the plan can
+       * hold, and silently dropping one would lose a session.
+       */
+      op: 'moveDay';
+      from: { week: number; dayOfWeek: number };
+      to: { week: number; dayOfWeek: number };
+    };
 
 export interface AppliedEdit {
   op: ProgramEdit['op'];
@@ -185,6 +198,45 @@ export function applyProgramEdits(programData: any, edits: ProgramEdit[]): Progr
           if (Number(week?.weekNumber) !== Number(edit.weekNumber)) continue;
           week.note = edit.note;
           matched++;
+        }
+        break;
+      }
+
+      case 'moveDay': {
+        const findWeek = (n: number) => next.weeks.find((w: any) => Number(w?.weekNumber) === Number(n));
+        const src = findWeek(edit.from?.week);
+        const dst = findWeek(edit.to?.week);
+        const fromDow = Number(edit.from?.dayOfWeek);
+        const toDow = Number(edit.to?.dayOfWeek);
+        const validDow = (d: number) => Number.isInteger(d) && d >= 1 && d <= 7;
+        const srcDay = src ? (src.days ?? []).find((d: any) => Number(d?.dayOfWeek) === fromDow) : undefined;
+        let warning: string | undefined;
+        if (!src || !dst) warning = 'No such week in this program.';
+        else if (!validDow(fromDow) || !validDow(toDow)) warning = 'Day must be 1 (Mon) to 7 (Sun).';
+        else if (!srcDay) warning = 'No session on that day to move.';
+        else if (src === dst && fromDow === toDow) warning = 'Already on that day.';
+        if (warning) {
+          applied.push({ op: edit.op, matched: 0, warning });
+          continue;
+        }
+        if (!Array.isArray(dst.days)) dst.days = [];
+        const dstDay = dst.days.find((d: any) => Number(d?.dayOfWeek) === toDow);
+        // Take both out first, then put each where the other was, so a swap
+        // within one week and across two weeks are the same code.
+        src.days = src.days.filter((d: any) => d !== srcDay);
+        if (dstDay) dst.days = dst.days.filter((d: any) => d !== dstDay);
+        srcDay.dayOfWeek = toDow;
+        dst.days.push(srcDay);
+        matched = 1;
+        if (dstDay) {
+          dstDay.dayOfWeek = fromDow;
+          src.days.push(dstDay);
+          matched = 2;
+        }
+        // Days are kept in weekday order; the program view and the AI prompt
+        // both read them top to bottom.
+        for (const w of src === dst ? [src] : [src, dst]) {
+          w.days.sort((a: any, b: any) => Number(a?.dayOfWeek) - Number(b?.dayOfWeek));
         }
         break;
       }

@@ -113,6 +113,8 @@ export interface ExercisePlanEntry {
   rpe?: number | null;
   /** The program's own name for it, so an edited cue can be saved back. */
   name?: string | null;
+  /** How the starting weight was derived, when borrowed from another lift (Round 4, M). */
+  loadNote?: string | null;
 }
 
 export interface WorkoutTemplate {

@@ -1,4 +1,20 @@
 import { z } from 'zod';
+import {
+  APPEARANCE_ACCENTS,
+  APPEARANCE_BACKGROUNDS,
+  APPEARANCE_GLASS,
+  APPEARANCE_MODES,
+  APPEARANCE_MOTION,
+} from '../constants/appearance.js';
+
+/** Round 4, Phase K: background, accent, glass, motion and mode, all required. */
+export const appearanceSchema = z.object({
+  bg: z.enum(APPEARANCE_BACKGROUNDS),
+  accent: z.enum(APPEARANCE_ACCENTS),
+  glass: z.enum(APPEARANCE_GLASS),
+  motion: z.enum(APPEARANCE_MOTION),
+  mode: z.enum(APPEARANCE_MODES),
+});
 
 export const loginSchema = z.object({
   email: z.string().email(),
@@ -39,6 +55,7 @@ export const updateSettingsSchema = z.object({
   aiProvider: z.enum(['OPENAI', 'ANTHROPIC', 'GEMINI']).optional(),
   preferredUnits: z.enum(['METRIC', 'IMPERIAL']).optional(),
   darkMode: z.boolean().optional(),
+  appearance: appearanceSchema.nullable().optional(),
   timezone: z.string().min(1).max(100).nullable().optional(),
   location: z.string().max(255).nullable().optional(),
   cardioCountsAsTraining: z.boolean().optional(),

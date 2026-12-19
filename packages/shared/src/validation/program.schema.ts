@@ -99,6 +99,16 @@ export const programEditSchema = z.discriminatedUnion('op', [
     weekNumber: z.number().int().min(1).max(52),
     note: z.string().max(2000),
   }),
+  /**
+   * Move one planned session to another day (Round 4, L.2: the calendar's
+   * drag and "Move to…"). Weeks may differ; a target day that already has a
+   * session swaps with it. Undo is by snapshot, like every program edit.
+   */
+  z.object({
+    op: z.literal('moveDay'),
+    from: z.object({ week: z.number().int().min(1).max(52), dayOfWeek: z.number().int().min(1).max(7) }),
+    to: z.object({ week: z.number().int().min(1).max(52), dayOfWeek: z.number().int().min(1).max(7) }),
+  }),
 ]);
 
 /** Bounded so one request cannot rewrite a program beyond recognition. */
