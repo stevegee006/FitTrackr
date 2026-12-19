@@ -31,6 +31,41 @@ export default async function exerciseRoutes(fastify: FastifyInstance) {
     },
   });
 
+  // GET /exercises/recent?workoutType=PUSH — what the Add Exercise sheet shows
+  // before you type: exercises you did lately, and the ones you use most in
+  // this kind of workout. Only performed work counts (checked, non-warmup
+  // sets), so a planned-but-skipped exercise is not "recent" (handoff #74).
+  fastify.get('/exercises/recent', {
+    preHandler: [fastify.authenticate],
+    handler: async (req) => {
+      const { workoutType } = req.query as { workoutType?: string };
+      const sets = await fastify.prisma.workoutSet.findMany({
+        where: { isCompleted: true, isWarmup: false, workout: { userId: req.user.sub } },
+        select: { exerciseId: true, workout: { select: { workoutType: true, logDate: true } } },
+        orderBy: [{ workout: { logDate: 'desc' } }],
+        take: 1500,
+      });
+      const recentIds: string[] = [];
+      const typeCounts = new Map<string, number>();
+      for (const s of sets) {
+        if (recentIds.length < 8 && !recentIds.includes(s.exerciseId)) recentIds.push(s.exerciseId);
+        if (workoutType && s.workout.workoutType === workoutType) {
+          typeCounts.set(s.exerciseId, (typeCounts.get(s.exerciseId) ?? 0) + 1);
+        }
+      }
+      const suggestedIds = [...typeCounts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([id]) => id)
+        .slice(0, 8);
+      const exercises = await fastify.prisma.exercise.findMany({
+        where: { id: { in: [...new Set([...recentIds, ...suggestedIds])] } },
+      });
+      const byId = new Map(exercises.map((e) => [e.id, e]));
+      const pick = (ids: string[]) => ids.map((id) => byId.get(id)).filter((e) => e != null);
+      return { data: { recent: pick(recentIds), suggested: pick(suggestedIds) } };
+    },
+  });
+
   // GET /exercises/:id
   fastify.get('/exercises/:id', {
     preHandler: [fastify.authenticate],

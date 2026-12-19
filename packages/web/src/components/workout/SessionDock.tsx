@@ -144,15 +144,16 @@ export function SessionDock() {
 }
 
 /**
- * Where the dock sits: above the floating tab bar on a phone, at the bottom
- * of the content column beside the rail on a desktop. The fixed element
+ * Where the dock sits: above the floating tab bar, or at the bottom of the
+ * screen in workout focus (`--dock-bottom`, globals.css). Slides away while a
+ * sheet is open. The fixed element
  * carries no backdrop-filter (#56) — the glass is on the child.
  */
 function DockFrame({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 z-[150] px-3 bottom-[calc(env(safe-area-inset-bottom,0px)+88px)]"
-      style={{ transform: 'translateZ(0)' }}
+      className="ft-chrome pointer-events-none fixed inset-x-0 px-3"
+      style={{ transform: 'translateZ(0)', bottom: 'var(--dock-bottom)', zIndex: 'var(--z-chrome)' }}
     >
       <div className="pointer-events-auto mx-auto max-w-lg">{children}</div>
     </div>

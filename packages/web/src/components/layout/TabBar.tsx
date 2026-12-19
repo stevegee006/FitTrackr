@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Plus, Play, Dumbbell } from 'lucide-react';
@@ -61,8 +62,8 @@ export function TabBar() {
   return (
     <nav
       aria-label="Main"
-      style={{ transform: 'translateZ(0)', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)' }}
-      className="fixed inset-x-0 z-50 px-3"
+      style={{ transform: 'translateZ(0)', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)', zIndex: 'var(--z-chrome)' }}
+      className="ft-chrome ft-tabbar fixed inset-x-0 px-3"
     >
       <div className="glass-chrome mx-auto flex max-w-lg items-center rounded-full px-2 py-1.5">
         {left.map(tab)}
@@ -104,4 +105,38 @@ export function TabBar() {
       </div>
     </nav>
   );
+}
+
+/**
+ * Mirrors app state onto <html> for the chrome rules in globals.css:
+ *
+ * - `data-focus`: the open session's own logger is on screen. The tab bar
+ *   hides (three stacked bottom layers — Finish, rest bar, tab bar — used to
+ *   overlap there); the back arrow returns to Today and Resume brings you back.
+ * - `data-docked`: the rest dock or session pill is showing, so content needs
+ *   the extra bottom padding to clear it.
+ */
+export function ChromeState() {
+  const pathname = usePathname();
+  const { session, rest } = useRestTimer();
+  const loggerId = pathname.match(/^\/workouts\/([^/]+)$/)?.[1];
+  const focus = loggerId != null && loggerId !== 'new' && session?.workoutId === loggerId;
+  const docked = rest != null || (session != null && !focus);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (focus) root.dataset.focus = '';
+    else delete root.dataset.focus;
+    if (docked) root.dataset.docked = '';
+    else delete root.dataset.docked;
+  }, [focus, docked]);
+
+  useEffect(
+    () => () => {
+      delete document.documentElement.dataset.focus;
+      delete document.documentElement.dataset.docked;
+    },
+    [],
+  );
+  return null;
 }

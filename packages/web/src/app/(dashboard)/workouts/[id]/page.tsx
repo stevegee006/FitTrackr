@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { useParams, useRouter } from 'next/navigation';
@@ -18,6 +19,7 @@ import {
 import { DurationEditModal, MAX_DURATION_MIN } from '@/components/workout/DurationEditModal';
 import { markCelebrate } from '@/components/workout/CelebrationBurst';
 import { ExerciseSearchForm } from '@/components/exercise/ExerciseSearchForm';
+import { AddExerciseSheet } from '@/components/workout/AddExerciseSheet';
 import { ProgressiveOverloadPanel } from '@/components/workout/ProgressiveOverloadPanel';
 import { WORKOUT_TYPE_LABELS, MUSCLE_GROUP_COLORS } from '@fittrackr/shared';
 import type { Workout, WorkoutSet, Exercise } from '@fittrackr/shared';
@@ -792,8 +794,10 @@ export default function WorkoutDetailPage() {
     if (watchReminderEnabled()) {
       toast({
         message: 'Start your watch workout too',
+        duration: 4000,
         action: {
           label: 'Don’t remind me',
+          quiet: true,
           onClick: () => { try { localStorage.setItem(WATCH_REMINDER_KEY, 'off'); } catch { /* ignore */ } },
         },
       });
@@ -1864,38 +1868,27 @@ export default function WorkoutDetailPage() {
           </div>
         )}
 
-        {/* Add exercise */}
-        {showExerciseSearch ? (
-          <Card>
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-semibold">Add Exercise</p>
-              <button type="button" onClick={() => setShowExerciseSearch(false)} className="text-xs text-gray-500">Cancel</button>
-            </div>
-            {addExerciseMutation.isPending ? (
-              <div className="flex items-center justify-center gap-2 py-6 text-sm text-gray-500 dark:text-gray-400">
-                <Spinner />
-                Adding sets from last time…
-              </div>
-            ) : (
-              <ExerciseSearchForm
-                onSelect={(ex) => {
-                  setAddExerciseError(null);
-                  setSelectedExercise(ex);
-                  addExerciseMutation.mutate(ex.id);
-                }}
-              />
-            )}
-            {addExerciseError && (
-              <p className="mt-2 text-xs text-red-500">{addExerciseError}</p>
-            )}
-          </Card>
-        ) : (
+        {/* Add exercise — a sheet now (Round 2, B.2), not an inline panel. */}
+        {!isFinished && (
           <button type="button" onClick={() => setShowExerciseSearch(true)}
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-dashed border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 transition-all">
+            className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl border-2 border-dashed border-indigo-300/70 dark:border-indigo-500/30 text-indigo-600 dark:text-indigo-300 hover:border-indigo-500 transition-colors">
             <Plus className="h-4 w-4" />
-            <span className="text-sm font-medium">Add Exercise</span>
+            <span className="text-sm font-medium">Add exercise</span>
           </button>
         )}
+        <AddExerciseSheet
+          open={showExerciseSearch}
+          onClose={() => setShowExerciseSearch(false)}
+          workoutType={workout.workoutType}
+          excludeIds={exerciseIds}
+          pending={addExerciseMutation.isPending}
+          error={addExerciseError}
+          onSelect={(ex) => {
+            setAddExerciseError(null);
+            setSelectedExercise(ex);
+            addExerciseMutation.mutate(ex.id);
+          }}
+        />
 
         {/* Bottom bar */}
         <div className="flex items-center justify-end gap-2 pt-2 pb-4">
@@ -1920,25 +1913,47 @@ export default function WorkoutDetailPage() {
               </button>
             </div>
           </Sheet>
-          {isFinished ? (
+          {isFinished && (
             <Link href={`/workouts/${id}/summary`}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-sm font-semibold transition-all shadow-lg shadow-indigo-500/20">
               <BarChart3 className="h-4 w-4" />
               View Summary
             </Link>
-          ) : (
-            // Hidden before Start on today's session — the Start button above
-            // is the one action. A session on another day was never "started"
-            // in this browser and is finished (marked done) directly.
-            (workoutStarted || !isTodaySession) && (
-              <button type="button" onClick={requestFinish} disabled={finishMutation.isPending}
-                className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-gradient-to-b from-indigo-400 to-indigo-600 accent-glow active:scale-[0.98] text-white font-bold transition-transform disabled:opacity-40">
-                <Flag className="h-4 w-4" />
-                {workoutStarted ? `Finish · ${durationDisplay}` : 'Mark as done'}
-              </button>
-            )
           )}
         </div>
+
+        {/* Focus-mode dock (Round 2, A.4). The tab bar is hidden while this
+            session is on screen; this is the one bottom layer, and the rest
+            bar replaces it while resting. Hidden before Start on today's
+            session — the Start button in the header is the one action then. A
+            session on another day was never "started" here and is marked done
+            directly. */}
+        {!isFinished && !restActivity && (workoutStarted || !isTodaySession) && createPortal(
+          <div
+            className="ft-chrome pointer-events-none fixed inset-x-0 px-3"
+            style={{ bottom: 'var(--dock-bottom)', transform: 'translateZ(0)', zIndex: 'var(--z-chrome)' }}
+          >
+            <div className="glass-chrome pointer-events-auto mx-auto flex max-w-lg items-center gap-2 rounded-full p-1.5" style={{ height: 'var(--dock-h)' }}>
+              <button
+                type="button"
+                onClick={() => setShowExerciseSearch(true)}
+                className="flex h-full items-center gap-1.5 rounded-full px-4 text-sm font-semibold text-gray-700 hover:bg-black/5 dark:text-gray-200 dark:hover:bg-white/10"
+              >
+                <Plus className="h-4 w-4" /> Exercise
+              </button>
+              <button
+                type="button"
+                onClick={requestFinish}
+                disabled={finishMutation.isPending}
+                className="ml-auto flex h-full items-center gap-2 rounded-full bg-gradient-to-b from-indigo-400 to-indigo-600 px-5 text-sm font-bold text-white accent-glow transition-transform active:scale-[0.98] disabled:opacity-40"
+              >
+                <Flag className="h-4 w-4" />
+                {workoutStarted ? <span className="tabular-nums">Finish · {durationDisplay}</span> : 'Mark as done'}
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
       </div>
     </>
   );

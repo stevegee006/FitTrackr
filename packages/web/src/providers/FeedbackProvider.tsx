@@ -20,7 +20,9 @@ export interface ToastOptions {
   message: string;
   tone?: 'success' | 'error' | 'info';
   /** e.g. { label: 'Undo', onClick } — shown as a button on the toast. */
-  action?: { label: string; onClick: () => void };
+  /** `quiet`: a text link rather than a filled button — for opt-outs like
+   *  "Don't remind me", which must not look like the thing to press. */
+  action?: { label: string; onClick: () => void; quiet?: boolean };
   /** ms; default 4000, 6000 when there is an action to reach. */
   duration?: number;
 }
@@ -34,8 +36,26 @@ export interface ConfirmOptions {
   destructive?: boolean;
 }
 
+export interface UndoableOptions {
+  /** e.g. "Workout deleted". */
+  message: string;
+  /** Runs when the Undo window closes without Undo — the real delete. */
+  onCommit: () => unknown;
+  /** Runs on Undo — put the optimistically hidden thing back. */
+  onUndo?: () => void;
+  /** ms; default 6000. */
+  duration?: number;
+}
+
 interface FeedbackValue {
   toast: (opts: ToastOptions | string) => void;
+  /**
+   * THE delete pattern (Round 2, B.3): no confirm, the thing disappears at
+   * once (the caller hides it), and an Undo toast holds the real request for
+   * 6 s. Workouts, sets, exercises and measurements all go through this, so
+   * every delete in the app behaves the same way.
+   */
+  undoable: (opts: UndoableOptions) => void;
   /** Resolves true on confirm, false on cancel/dismiss. */
   confirm: (opts: ConfirmOptions) => Promise<boolean>;
 }
@@ -70,6 +90,28 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     setTimeout(() => dismiss(id), ms);
   }, [dismiss]);
 
+  const undoable = useCallback<FeedbackValue['undoable']>(
+    ({ message, onCommit, onUndo, duration = 6000 }) => {
+      let undone = false;
+      const timer = setTimeout(() => {
+        if (!undone) void onCommit();
+      }, duration);
+      toast({
+        message,
+        duration,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            undone = true;
+            clearTimeout(timer);
+            onUndo?.();
+          },
+        },
+      });
+    },
+    [toast],
+  );
+
   const confirm = useCallback<FeedbackValue['confirm']>((opts) => {
     return new Promise<boolean>((resolve) => setPending({ ...opts, resolve }));
   }, []);
@@ -80,7 +122,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <FeedbackContext.Provider value={{ toast, confirm }}>
+    <FeedbackContext.Provider value={{ toast, confirm, undoable }}>
       {children}
 
       <Sheet
@@ -106,8 +148,8 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       {/* Above the tab bar, and above the rest bar when one is showing. */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 z-[260] flex flex-col items-center gap-2 px-4"
-        style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 9.5rem)', transform: 'translateZ(0)' }}
+        className="pointer-events-none fixed inset-x-0 flex flex-col items-center gap-2 px-4"
+        style={{ bottom: 'var(--toast-bottom)', transform: 'translateZ(0)', zIndex: 'var(--z-toast)' }}
       >
         {toasts.map((t) => {
           const Icon = t.tone === 'error' ? AlertCircle : t.tone === 'success' ? CheckCircle2 : Info;
@@ -131,7 +173,11 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                     t.action!.onClick();
                     dismiss(t.id);
                   }}
-                  className="shrink-0 rounded-full bg-indigo-500 px-3 py-1 text-xs font-bold text-white"
+                  className={
+                    t.action.quiet
+                      ? 'shrink-0 px-1 text-xs font-medium text-gray-500 underline-offset-2 hover:underline dark:text-gray-400'
+                      : 'shrink-0 rounded-full bg-indigo-500 px-3 py-1 text-xs font-bold text-white'
+                  }
                 >
                   {t.action.label}
                 </button>
