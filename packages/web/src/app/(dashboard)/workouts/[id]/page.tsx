@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { useParams, useRouter } from 'next/navigation';
 import { Card } from '@/components/ui/Card';
+import { Sheet } from '@/components/ui/Sheet';
 import { Spinner } from '@/components/ui/Spinner';
 import { SetRow, SetRowHeader } from '@/components/workout/SetRow';
 import type { RestContext } from '@/lib/rest';
@@ -20,8 +21,9 @@ import { ProgressiveOverloadPanel } from '@/components/workout/ProgressiveOverlo
 import { WORKOUT_TYPE_LABELS, MUSCLE_GROUP_COLORS } from '@fittrackr/shared';
 import type { Workout, WorkoutSet, Exercise } from '@fittrackr/shared';
 import { useAuth } from '@/providers/AuthProvider';
+import { useFeedback } from '@/providers/FeedbackProvider';
 import { parseDateLocal, formatDuration } from '@/lib/utils';
-import { ChevronLeft, ChevronDown, ChevronRight, Plus, Trash2, Timer, Sparkles, Check, Flame, Pause, Play, Flag, Link2, Unlink2, ArrowUp, ArrowDown, Watch, Pencil, BarChart3, StickyNote, Ruler, Repeat } from 'lucide-react';
+import { ChevronLeft, ChevronDown, ChevronRight, Plus, Trash2, Timer, Sparkles, Check, Flame, Pause, Play, Flag, Link2, Unlink2, ArrowUp, ArrowDown, Watch, Pencil, BarChart3, StickyNote, Ruler, Repeat, MoreHorizontal, Clock, Type } from 'lucide-react';
 import Link from 'next/link';
 
 // ─── Delete confirmation modal ────────────────────────────────────────────────
@@ -58,6 +60,22 @@ function DeleteConfirmModal({ onConfirm, onCancel, isPending }: { onConfirm: () 
         </div>
       </Card>
     </div>
+  );
+}
+
+/** One row in a ••• sheet. */
+function MenuRow({ icon, label, onClick, destructive }: {
+  icon: React.ReactNode; label: string; onClick: () => void; destructive?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[15px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/[0.06] ${destructive ? 'text-rose-600 dark:text-alert' : ''}`}
+    >
+      <span className={destructive ? '' : 'text-gray-500 dark:text-gray-400'}>{icon}</span>
+      {label}
+    </button>
   );
 }
 
@@ -154,6 +172,7 @@ interface ExercisePref {
 export default function WorkoutDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const { toast, confirm } = useFeedback();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [showExerciseSearch, setShowExerciseSearch] = useState(false);
@@ -179,6 +198,8 @@ export default function WorkoutDetailPage() {
   // an in-page bar rather than window.confirm, which on iOS steals focus and
   // has fired accidentally from a mis-tap on the collapsing header.
   const [confirmDeleteExerciseId, setConfirmDeleteExerciseId] = useState<string | null>(null);
+  /** Which exercise's ••• sheet is open. */
+  const [exerciseMenuId, setExerciseMenuId] = useState<string | null>(null);
   const startAnchorRef = useRef<number>(0);
   /**
    * Latch: the session is over, so the Live Activity must NOT be recreated.
@@ -785,9 +806,39 @@ export default function WorkoutDetailPage() {
    * paused workout isn't "starting a workout".
    */
   const requestStart = useCallback(() => {
-    if (watchReminderEnabled()) setShowWatchReminder(true);
-    else startClock();
+    // The reminder used to be a modal that stood between Start and the clock.
+    // Now the clock starts at once and the reminder is a toast — nothing
+    // blocks the set (redesign rule 2). startClock already starts the watch
+    // app's own session when there is one; the toast is for a watch started
+    // by hand.
+    startClock();
+    if (watchReminderEnabled()) {
+      toast({
+        message: 'Start your watch workout too',
+        action: {
+          label: 'Don’t remind me',
+          onClick: () => { try { localStorage.setItem(WATCH_REMINDER_KEY, 'off'); } catch { /* ignore */ } },
+        },
+      });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startClock]);
+
+  /**
+   * `?start=1` — arrived from Start on Today, the Start sheet or a draft, so
+   * the clock starts on arrival rather than after a second "Start" tap. One
+   * tap from a cold open to a running session is the redesign's first
+   * acceptance check. The param is stripped so a reload doesn't restart.
+   */
+  const autoStartedRef = useRef(false);
+  useEffect(() => {
+    if (autoStartedRef.current || !workout) return;
+    if (new URLSearchParams(window.location.search).get('start') !== '1') return;
+    autoStartedRef.current = true;
+    router.replace(`/workouts/${id}`);
+    if (!workoutStarted && !workout.completedAt) requestStart();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workout?.id]);
 
   const confirmWatchReminder = useCallback(() => {
     setShowWatchReminder(false);
@@ -1204,83 +1255,108 @@ export default function WorkoutDetailPage() {
                 </button>
               )}
 
-              {/* AI Progressive Overload */}
+              {/* Three tools stay visible: rep range (above), History and
+                  Swap. Everything else waits in the ••• sheet. There used to
+                  be six unlabelled icons here, and the stopwatch — which read
+                  as "rest timer" — silently turned a barbell lift into
+                  min/sec/mi inputs. Icons also shifted position between modes;
+                  these labels never move. */}
               <button type="button"
                 onClick={e => { e.stopPropagation(); setShowAiPanel(showAiPanel === exerciseId ? null : exerciseId); }}
-                className={`p-1 rounded-lg transition-colors ${showAiPanel === exerciseId ? 'text-indigo-600 bg-indigo-100 dark:bg-indigo-900/40' : 'text-gray-400 hover:text-indigo-500'}`}
-                title="AI progressive overload">
-                <Sparkles className="h-3.5 w-3.5" />
+                aria-expanded={showAiPanel === exerciseId}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${showAiPanel === exerciseId ? 'bg-indigo-500 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/[0.07] dark:text-gray-200 dark:hover:bg-white/[0.12]'}`}>
+                <Sparkles className="h-3 w-3" aria-hidden />
+                History
               </button>
-
-              {/* Cardio toggle */}
-              <button type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  const nowCardio = !isCardio;
-                  setCardioExercises(prev => {
-                    const n = new Set(prev);
-                    if (nowCardio) n.add(exerciseId); else n.delete(exerciseId);
-                    return n;
-                  });
-                  // Remembered per exercise, so a walk stays a walk next time.
-                  cardioModeMutation.mutate({ exerciseId, isCardio: nowCardio });
-                }}
-                className={`p-1 rounded-lg transition-colors ${isCardio ? 'text-sky-600 bg-sky-100 dark:bg-sky-900/40' : 'text-gray-400 hover:text-sky-500'}`}
-                title={isCardio ? 'Switch to strength mode' : 'Switch to cardio mode'}>
-                <Timer className="h-3.5 w-3.5" />
-              </button>
-
-              {/* Distance alongside weight — a sled push, a farmers carry.
-                  Hidden in cardio mode, which already measures distance. */}
-              {!isCardio && (
-                <button type="button"
-                  onClick={e => {
-                    e.stopPropagation();
-                    tracksDistanceMutation.mutate({ exerciseId, tracksDistance: !tracksDistance });
-                  }}
-                  className={`p-1 rounded-lg transition-colors ${tracksDistance ? 'text-emerald-600 bg-emerald-100 dark:bg-emerald-900/40' : 'text-gray-400 hover:text-emerald-500'}`}
-                  title={tracksDistance ? 'Stop tracking distance' : 'Also track distance (sled, carry)'}>
-                  <Ruler className="h-3.5 w-3.5" />
-                </button>
-              )}
-
-              {/* Switch to a different exercise, keeping the sets. */}
               <button type="button"
                 onClick={e => {
                   e.stopPropagation();
                   setSwitchError(null);
                   setSwitchingExerciseId(switchingExerciseId === exerciseId ? null : exerciseId);
                 }}
-                className={`p-1 rounded-lg transition-colors ${switchingExerciseId === exerciseId ? 'text-indigo-600 bg-indigo-100 dark:bg-indigo-900/40' : 'text-gray-400 hover:text-indigo-500'}`}
-                title="Switch to a different exercise">
-                <Repeat className="h-3.5 w-3.5" />
+                aria-expanded={switchingExerciseId === exerciseId}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${switchingExerciseId === exerciseId ? 'bg-indigo-500 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/[0.07] dark:text-gray-200 dark:hover:bg-white/[0.12]'}`}>
+                <Repeat className="h-3 w-3" aria-hidden />
+                Swap
               </button>
 
-              {/* Exercise note */}
+              {isCardio && (
+                <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-300">Cardio</span>
+              )}
+              {tracksDistance && !isCardio && (
+                <span className="rounded-full bg-gray-500/15 px-2 py-0.5 text-[11px] font-semibold text-gray-600 dark:text-gray-300">+ distance</span>
+              )}
+              {pref?.notes && (
+                <StickyNote className="h-3.5 w-3.5 text-warmup" aria-label="Has a note" />
+              )}
+
+              <span className="ml-auto text-xs text-gray-500">{workingSets.length} sets</span>
               <button type="button"
-                onClick={e => {
-                  e.stopPropagation();
-                  setNoteDraft(pref?.notes ?? '');
-                  setEditingNote(editingNote === exerciseId ? null : exerciseId);
-                }}
-                className={`p-1 rounded-lg transition-colors ${
-                  pref?.notes
-                    ? 'text-amber-600 bg-amber-100 dark:bg-amber-900/40'
-                    : 'text-gray-400 hover:text-amber-500'
-                }`}
-                title={pref?.notes ? 'Edit note' : 'Add a note for this exercise'}>
-                <StickyNote className="h-3.5 w-3.5" />
+                onClick={e => { e.stopPropagation(); setExerciseMenuId(exerciseId); }}
+                aria-label={`More options for ${exerciseName}`}
+                className="rounded-full p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:hover:bg-white/10 dark:hover:text-gray-100">
+                <MoreHorizontal className="h-4 w-4" />
               </button>
 
-              <span className="text-xs text-gray-500">{workingSets.length} sets</span>
-
-              {/* Remove the whole exercise */}
-              <button type="button"
-                onClick={e => { e.stopPropagation(); setConfirmDeleteExerciseId(exerciseId); }}
-                className="p-1 rounded-lg text-gray-400 hover:text-red-500 transition-colors ml-auto"
-                title="Remove exercise from this workout">
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              <Sheet open={exerciseMenuId === exerciseId} onClose={() => setExerciseMenuId(null)} title={exerciseName}>
+                <div className="space-y-1 pb-2" onClick={e => e.stopPropagation()}>
+                  <MenuRow
+                    icon={<Timer className="h-4 w-4" />}
+                    label={isCardio ? 'Switch to strength (weight × reps)' : 'Switch to cardio (time & distance)'}
+                    onClick={async () => {
+                      setExerciseMenuId(null);
+                      const nowCardio = !isCardio;
+                      const logged = sets.some((x) => x.isCompleted);
+                      // The inputs change shape — weight and reps become min,
+                      // sec and miles. The numbers are kept, but on an
+                      // exercise with logged sets it LOOKS like they were
+                      // wiped, so ask first.
+                      if (logged) {
+                        const ok = await confirm({
+                          title: nowCardio ? 'Switch to cardio?' : 'Switch to strength?',
+                          description: nowCardio
+                            ? 'This exercise will be logged as time and distance. Your logged weight and reps are kept and come back if you switch again.'
+                            : 'This exercise will be logged as weight and reps. Your logged times are kept and come back if you switch again.',
+                          confirmLabel: 'Switch',
+                        });
+                        if (!ok) return;
+                      }
+                      setCardioExercises(prev => {
+                        const n = new Set(prev);
+                        if (nowCardio) n.add(exerciseId); else n.delete(exerciseId);
+                        return n;
+                      });
+                      // Remembered per exercise, so a walk stays a walk next time.
+                      cardioModeMutation.mutate({ exerciseId, isCardio: nowCardio });
+                    }}
+                  />
+                  {!isCardio && (
+                    <MenuRow
+                      icon={<Ruler className="h-4 w-4" />}
+                      label={tracksDistance ? 'Stop tracking distance' : 'Also track distance (sled, carry)'}
+                      onClick={() => {
+                        setExerciseMenuId(null);
+                        tracksDistanceMutation.mutate({ exerciseId, tracksDistance: !tracksDistance });
+                      }}
+                    />
+                  )}
+                  <MenuRow
+                    icon={<StickyNote className="h-4 w-4" />}
+                    label={pref?.notes ? 'Edit note' : 'Add a note'}
+                    onClick={() => {
+                      setExerciseMenuId(null);
+                      setNoteDraft(pref?.notes ?? '');
+                      setEditingNote(exerciseId);
+                    }}
+                  />
+                  <MenuRow
+                    icon={<Trash2 className="h-4 w-4" />}
+                    label="Remove exercise"
+                    destructive
+                    onClick={() => { setExerciseMenuId(null); setConfirmDeleteExerciseId(exerciseId); }}
+                  />
+                </div>
+              </Sheet>
             </div>
           )}
 
@@ -1514,12 +1590,7 @@ export default function WorkoutDetailPage() {
           navigating away leaves it running. Opened via `openRestTimer`. */}
 
       {/* Watch reminder — blocking; the clock does not start until acknowledged */}
-      {showWatchReminder && (
-        <WatchReminderModal
-          onConfirm={confirmWatchReminder}
-          onDisable={disableWatchReminder}
-        />
-      )}
+
 
       {/* Delete confirmation modal */}
       {showDeleteModal && (

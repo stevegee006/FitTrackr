@@ -104,6 +104,58 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [exerciseId, setExerciseId] = useState<string | null>(null);
 
+  /**
+   * Rebuild the open session after a cold launch.
+   *
+   * The logger publishes the session while it is mounted, but a relaunched app
+   * starts on Today with nothing published — so the centre tab said Start
+   * while a workout was running. The logger already persists its clock under
+   * `fittrackr:timer:<workoutId>`; the newest such key IS the open session.
+   * A key whose workout has since been finished (or deleted) is cleared.
+   */
+  useEffect(() => {
+    if (session) return;
+    let best: { id: string; anchor: number; running: boolean; pausedElapsed: number } | null = null;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key?.startsWith('fittrackr:timer:')) continue;
+        const v = JSON.parse(localStorage.getItem(key) ?? 'null') as
+          { anchor?: number; isRunning?: boolean; pausedElapsed?: number } | null;
+        const anchor = Number(v?.anchor);
+        if (!Number.isFinite(anchor) || anchor <= 0) continue;
+        // Older than a day is an abandoned session, not an open one.
+        if (Date.now() - anchor > 24 * 3600 * 1000 && v?.isRunning) continue;
+        if (!best || anchor > best.anchor) {
+          best = { id: key.slice('fittrackr:timer:'.length), anchor, running: !!v?.isRunning, pausedElapsed: Number(v?.pausedElapsed) || 0 };
+        }
+      }
+    } catch { return; }
+    if (!best) return;
+    const found = best;
+    apiFetch<{ data: { id: string; name: string | null; workoutType: string; completedAt: string | null } }>(
+      `/workouts/${found.id}`,
+    )
+      .then((res) => {
+        if (res.data.completedAt) {
+          localStorage.removeItem(`fittrackr:timer:${found.id}`);
+          return;
+        }
+        setSession((cur) => cur ?? {
+          workoutId: found.id,
+          name: res.data.name ?? 'Workout',
+          anchor: found.running ? found.anchor : Date.now() - found.pausedElapsed * 1000,
+          running: found.running,
+          pausedElapsed: found.pausedElapsed,
+        });
+      })
+      .catch((err: { status?: number }) => {
+        if (err?.status === 404) localStorage.removeItem(`fittrackr:timer:${found.id}`);
+      });
+  // Once, on mount: after that the logger owns the session.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const firedRef = useRef(false);
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Mirrors for the stable callbacks below, which must not capture a render.

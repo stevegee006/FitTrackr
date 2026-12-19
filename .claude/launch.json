@@ -6,6 +6,13 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@fittrackr/web", "dev"],
       "port": 3000
+    },
+    {
+      "name": "api",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@fittrackr/api", "exec", "tsx", "watch", "--env-file=D:/dev/FitTrackr/.env.dev.local", "src/index.ts"],
+      "port": 4000,
+      "url": "http://localhost:4000"
     }
   ]
 }

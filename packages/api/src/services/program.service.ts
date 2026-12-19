@@ -9,6 +9,7 @@ import { programEditSchema } from '@fittrackr/shared';
 import type { ProgramEdit } from './program-edit.js';
 import { performedSets } from './workout-summary.js';
 import { logger } from '../utils/logger.js';
+import { programDates } from './program-schedule.js';
 
 /**
  * The model designs ONE week of training plus a compact per-week progression,
@@ -189,18 +190,39 @@ ${preferences ? `Additional preferences: ${preferences}` : ''}
   });
 }
 
+/** Attach `startDate` / `endDate` (see program-schedule.ts). */
+async function withDates<P extends { id: string; createdAt: Date; durationWeeks: number }>(
+  fastify: FastifyInstance,
+  programs: P[],
+): Promise<Array<P & { startDate: string; endDate: string }>> {
+  if (programs.length === 0) return [];
+  const firsts = await fastify.prisma.workout.groupBy({
+    by: ['programId'],
+    where: { programId: { in: programs.map((p) => p.id) } },
+    _min: { logDate: true },
+  });
+  const firstBy = new Map(firsts.map((f) => [f.programId, f._min.logDate]));
+  return programs.map((p) => ({
+    ...p,
+    ...programDates(p.createdAt, firstBy.get(p.id) ?? null, p.durationWeeks),
+  }));
+}
+
 export async function getPrograms(fastify: FastifyInstance, userId: string) {
-  return fastify.prisma.program.findMany({
+  const programs = await fastify.prisma.program.findMany({
     where: { userId },
     orderBy: { createdAt: 'desc' },
   });
+  return withDates(fastify, programs);
 }
 
 export async function getActiveProgram(fastify: FastifyInstance, userId: string) {
-  return fastify.prisma.program.findFirst({
+  const program = await fastify.prisma.program.findFirst({
     where: { userId, isActive: true },
     orderBy: { createdAt: 'desc' },
   });
+  if (!program) return null;
+  return (await withDates(fastify, [program]))[0];
 }
 
 /**

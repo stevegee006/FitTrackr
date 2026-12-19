@@ -65,10 +65,7 @@ export default function TrainingGoalsPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Training Goals</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Weekly volume targets per muscle group</p>
-        </div>
+        <p className="text-sm text-gray-500 dark:text-gray-400">Weekly sets per muscle group</p>
         {/* Tutorial target: the form it opens is rendered only after this is
             clicked, so a tour pointing at the form had nothing to highlight. */}
         <Button onClick={() => setShowGenerator(true)} className="gap-1.5" data-tutorial="training-goal-generator">

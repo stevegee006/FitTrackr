@@ -14,6 +14,7 @@ import { Sparkles, Calendar, Trash2, CheckCircle, ChevronDown, ChevronUp, Play, 
 import { todayString } from '@/lib/utils';
 import { inferExerciseDetails } from '@/lib/infer-exercise';
 import { parseProgramTarget } from '@/lib/program-target';
+import { createFromPlan, startedWorkoutUrl, type PlanStart } from '@/lib/start-workout';
 
 /** Mirrors generateProgramSchema's cap, so the limit is visible while typing. */
 const PREFERENCES_MAX = 5000;
@@ -188,147 +189,12 @@ export default function ProgramsPage() {
     onError: (err: any) => setSwapError(err?.message || 'Could not change the program.'),
   });
 
+  // The plan-to-workout build lives in lib/start-workout so the Today screen
+  // and the Start sheet run exactly the same code.
   const startWorkoutMutation = useMutation({
-    mutationFn: async ({
-      workoutType,
-      logDate,
-      exercises,
-      programId,
-      programWeek,
-      programDay,
-      loadMultiplier,
-    }: {
-      workoutType: WorkoutType;
-      logDate: string;
-      programId?: string;
-      programWeek?: number;
-      programDay?: number;
-      /** This week's load scaling, e.g. 0.875 on a deload. */
-      loadMultiplier?: number;
-      exercises: Array<{
-        name: string;
-        sets: number;
-        reps: string | number;
-        rpe?: number;
-        // Present in ProgramData and rendered by this very page, but missing
-        // from this local copy of the shape — which is why the program's
-        // coaching notes were silently dropped on the way to the workout.
-        notes?: string;
-        primaryMuscle?: string;
-        equipment?: string;
-        category?: string;
-      }>;
-    }) => {
-      const res = await apiFetch<{ data: { id: string } }>('/workouts', {
-        method: 'POST',
-        body: JSON.stringify({
-          logDate, workoutType, name: WORKOUT_TYPE_LABELS[workoutType],
-          programId, programWeek, programDay,
-        }),
-      });
-      const workoutId = res.data.id;
-      // Collected as exercises are matched, then written once at the end:
-      // the ids are not known until the search/create loop has run.
-      const exerciseNotes: Record<string, string> = {};
-
-      for (const ex of exercises) {
-        try {
-          const searchRes = await apiFetch<{ data: Exercise[] }>(
-            `/exercises?search=${encodeURIComponent(ex.name)}&limit=5`,
-          );
-          let match: Exercise | undefined = searchRes.data[0];
-
-          // If nothing found, auto-create the exercise so it always gets added
-          if (!match) {
-            // Prefer AI-provided fields; fall back to inference for older programs
-            const inferred = inferExerciseDetails(ex.name, workoutType);
-            const created = await apiFetch<{ data: Exercise }>('/exercises', {
-              method: 'POST',
-              body: JSON.stringify({
-                name: ex.name,
-                secondaryMuscles: [],
-                primaryMuscle: ex.primaryMuscle ?? inferred.primaryMuscle,
-                equipment: ex.equipment ?? inferred.equipment,
-                category: ex.category ?? inferred.category,
-              }),
-            });
-            match = created.data;
-          }
-
-          // The program's coaching note for this exercise. Kept with the
-          // workout rather than the exercise preference, because it describes
-          // this session — "build to 30-35 min by Week 5" goes stale.
-          if (typeof ex.notes === 'string' && ex.notes.trim()) {
-            exerciseNotes[match.id] = ex.notes.trim().slice(0, 1000);
-          }
-
-          // The target may be reps ("8-12"), time ("20 min") or distance
-          // ("250 m"). It used to be parseInt'd into reps regardless, which is
-          // how a 20-minute run arrived as 20 reps.
-          const target = parseProgramTarget(ex.reps);
-
-          // DELIBERATELY writes no exercise preference.
-          //
-          // Starting a program day used to PATCH the exercise's rep range and
-          // target sets, which are GLOBAL and the athlete's own setting — so a
-          // generated program silently rewrote them for every future session,
-          // and a target the parser could not read left a meaningless "0-0
-          // reps" chip behind.
-          //
-          // The program's plan belongs on this workout's sets, which is where
-          // it is written below. A preference is a standing choice and is not
-          // the AI's to change.
-
-          // Fetch last working weight for progressive overload
-          let weightKg: number | null = null;
-          try {
-            const lastSet = await apiFetch<{ data: { weightKg: number | null; reps: number | null } | null }>(
-              `/exercises/${match.id}/last-set`,
-            );
-            weightKg = lastSet.data?.weightKg ?? null;
-          } catch { /* no history — leave null */ }
-
-          // A deload that cut sets and reps but left the bar loaded the same
-          // is not a deload. The program template carries no weights, so this
-          // is the only place the week's intent can reach the load.
-          if (weightKg != null && loadMultiplier != null && loadMultiplier !== 1) {
-            // To the nearest 0.25 kg — a plate-math number, not 72.1875.
-            weightKg = Math.max(0, Math.round(weightKg * loadMultiplier * 4) / 4);
-          }
-
-          for (let i = 0; i < ex.sets; i++) {
-            await apiFetch(`/workouts/${workoutId}/sets`, {
-              method: 'POST',
-              body: JSON.stringify({
-                exerciseId: match.id,
-                setNumber: i + 1,
-                // Exactly one of these is non-null, from the parsed unit.
-                reps: target.reps,
-                durationSec: target.durationSec,
-                distanceM: target.distanceM,
-                weightKg,
-                rpe: ex.rpe ?? null,
-                isWarmup: false,
-              }),
-            });
-          }
-        } catch { /* skip exercises that can't be found */ }
-      }
-
-      // One write at the end rather than per exercise. Failing here must not
-      // lose the workout that was just built — the notes are guidance, and the
-      // session is the thing.
-      if (Object.keys(exerciseNotes).length > 0) {
-        await apiFetch(`/workouts/${workoutId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ exerciseNotes }),
-        }).catch(() => {});
-      }
-
-      return res;
-    },
-    onSuccess: (res) => {
-      window.location.href = `/workouts/${res.data.id}`;
+    mutationFn: (plan: PlanStart) => createFromPlan(plan),
+    onSuccess: (id) => {
+      window.location.href = startedWorkoutUrl(id);
     },
   });
 
@@ -353,10 +219,7 @@ export default function ProgramsPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Programs</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">AI-generated training programs</p>
-        </div>
+        <p className="text-sm text-gray-500 dark:text-gray-400">Your training blocks</p>
         {/* Tutorial target: the form it opens is rendered only after this is
             clicked, so a tour pointing at the form had nothing to highlight. */}
         <Button onClick={() => setShowGenerator(true)} className="gap-1.5" data-tutorial="program-generator">

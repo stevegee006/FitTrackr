@@ -231,12 +231,8 @@ export default function WeeklyRecapPage() {
 
   const header = (
     <div className="flex items-center gap-3">
-      <Link href="/dashboard"
-        className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
-        <ChevronLeft className="h-5 w-5" />
-      </Link>
       <div className="flex-1 min-w-0">
-        <h1 className="text-xl font-bold truncate">Weekly Recap</h1>
+        <h2 className="text-lg font-bold truncate">Weekly Recap</h2>
         <p className="text-xs text-gray-500 dark:text-gray-400">
           {rangeLabel}{isCurrentWeek ? ' · in progress' : ''}
         </p>

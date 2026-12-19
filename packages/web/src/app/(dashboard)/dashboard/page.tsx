@@ -1,443 +1,428 @@
 'use client';
 
-import { useQuery, useMutation } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import { ChevronRight, Play, Flame, Trophy, Sparkles, Moon, CalendarPlus, Dumbbell } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import { todayString, addDays } from '@/lib/utils';
-import { weeklyStreak, earnedBadge, milestonePhrase } from '@/lib/streak';
+import { weeklyStreak, bestWeeklyStreak } from '@/lib/streak';
+import { programSchedule, estimateMinutes } from '@/lib/program-schedule';
+import { parseProgramTarget } from '@/lib/program-target';
 import { useAuth } from '@/providers/AuthProvider';
-import { VolumeRings } from '@/components/volume/VolumeRings';
+import { useRestTimer } from '@/providers/RestTimerProvider';
+import { useStartOptions, useStartPlanToday, useStartSheet } from '@/components/start/StartSheet';
 import { WorkoutCard } from '@/components/workout/WorkoutCard';
-import { WorkoutTypeIcon } from '@/components/workout/WorkoutTypeIcon';
 import { Card } from '@/components/ui/Card';
-import { Spinner } from '@/components/ui/Spinner';
-import { Plus, Sparkles, BarChart3, BookOpen, Target, ChevronRight } from 'lucide-react';
-import type { Workout, UserProfile, TrainingGoal, MuscleGroup, WorkoutType } from '@fittrackr/shared';
-import { MUSCLE_GROUP_LABELS, WORKOUT_TYPE_LABELS, WORKOUT_TYPE_COLORS } from '@fittrackr/shared';
-import Link from 'next/link';
+import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/Spinner';
+import { cn } from '@/lib/utils';
+import type { Workout, UserProfile, TrainingGoal, MuscleGroup } from '@fittrackr/shared';
+import { MUSCLE_GROUP_LABELS, MUSCLE_GROUP_COLORS, WORKOUT_TYPE_LABELS, WORKOUT_TYPE_COLORS } from '@fittrackr/shared';
 
-function getSmartGreeting(
-  profile: UserProfile | undefined,
-  streak: number,
-  daysSinceWorkout: number | null,
-  undertrainedMuscles: MuscleGroup[],
-): { emoji: string; message: string } {
-  const hour = new Date().getHours();
+const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-  // Birthday check
-  if (profile?.birthDate) {
-    const bd = profile.birthDate.slice(5, 10);
-    const todayMD = new Date().toISOString().slice(5, 10);
-    if (bd === todayMD) {
-      return { emoji: '🎂', message: 'Happy Birthday! Take a rest day — you deserve it!' };
-    }
-  }
-
-  // Streak milestones — `streak` is consecutive WEEKS that hit the weekly goal.
-  //
-  // Thresholds come from STREAK_BADGES rather than being repeated here. They
-  // were duplicated, and the copies disagreed: the dashboard stopped at 12
-  // while the badges go to 26 and 52, so half a year of consistency read the
-  // same as three months.
-  const badge = earnedBadge(streak);
-  if (badge) {
-    // Name a duration ONLY when the streak lands exactly on the milestone.
-    // Anything in between gets the count alone — seven weeks is past a month
-    // and nowhere near two, and calling it "a full month" was the bug.
-    const phrase = milestonePhrase(streak);
-    if (phrase) {
-      return { emoji: badge.emoji, message: `${streak} weeks at your goal — ${phrase}. Keep it up!` };
-    }
-    if (streak >= 12) {
-      return { emoji: '🔥', message: `${streak} weeks straight at your goal. You’re an absolute machine.` };
-    }
-    if (streak >= 8) {
-      return { emoji: '🚀', message: `${streak} weeks hitting your goal! Incredible consistency.` };
-    }
-    return { emoji: '💪', message: `${streak} weeks at your goal! You’re building a great habit.` };
-  }
-
-  // Days since last workout feedback
-  if (daysSinceWorkout === 0) {
-    return { emoji: '🔥', message: "You trained today — great work!" };
-  }
-  if (daysSinceWorkout === 1) {
-    return { emoji: '💪', message: "Yesterday’s session is in the books. Ready for today?" };
-  }
-  if (daysSinceWorkout !== null && daysSinceWorkout >= 4) {
-    return { emoji: '⏰', message: `It’s been ${daysSinceWorkout} days since your last workout — time to get back at it!` };
-  }
-
-  // Undertrained muscle nudge
-  if (undertrainedMuscles.length > 0) {
-    const names = undertrainedMuscles
-      .slice(0, 2)
-      .map((m) => MUSCLE_GROUP_LABELS[m])
-      .join(' & ');
-    return { emoji: '🎯', message: `${names} could use some love this week.` };
-  }
-
-  // Time-of-day defaults
-  if (hour < 12) {
-    return { emoji: '☀️', message: "Good morning! Let’s make today count." };
-  }
-  if (hour < 17) {
-    return { emoji: '👋', message: "Here’s your training overview" };
-  }
-  return { emoji: '🌙', message: "Good evening! How’s the training going?" };
-}
-
-export default function DashboardPage() {
+/**
+ * Today: open the app, see your next session, start it in one tap.
+ *
+ * The old screen led with three zero rings, a "25 days since your last
+ * workout" nag and eight Quick Start tiles that duplicated the Workouts page —
+ * and never showed the session the active program had planned for today.
+ * Starting it took four-plus taps through Programs. Now, top to bottom:
+ *
+ *   1. greeting + streak chip
+ *   2. Up Next — the one thing to do (glass, the largest element)
+ *   3. this week — planned vs done
+ *   4. volume against TARGET, not raw totals
+ *   5. the last three sessions
+ */
+export default function TodayPage() {
   const { user } = useAuth();
+  const { session } = useRestTimer();
   const today = todayString();
-
-  // Week bounds (Mon–Sun)
   const weekStart = addDays(today, -((new Date().getDay() + 6) % 7));
   const weekEnd = addDays(weekStart, 6);
+  const lastWeekStart = addDays(weekStart, -7);
+
+  const opts = useStartOptions();
 
   const { data: volumeData, isLoading: volumeLoading } = useQuery({
     queryKey: ['workout-volume', weekStart, weekEnd],
     queryFn: () =>
-      apiFetch<{ data: { volumeByMuscle: Record<string, number>; totalWeightKg: number; activeEnergyKcal?: number } }>(
-        `/workouts/volume?from=${weekStart}&to=${weekEnd}`
+      apiFetch<{ data: { volumeByMuscle: Record<string, number> } }>(`/workouts/volume?from=${weekStart}&to=${weekEnd}`),
+  });
+  const { data: lastWeekVolume } = useQuery({
+    queryKey: ['workout-volume', lastWeekStart, addDays(lastWeekStart, 6)],
+    queryFn: () =>
+      apiFetch<{ data: { volumeByMuscle: Record<string, number> } }>(
+        `/workouts/volume?from=${lastWeekStart}&to=${addDays(lastWeekStart, 6)}`,
       ),
   });
-
   const { data: goalData } = useQuery({
     queryKey: ['training-goal-active'],
     queryFn: () => apiFetch<{ data: TrainingGoal | null }>('/training-goals/active'),
   });
-
-  const createWorkoutMutation = useMutation({
-    mutationFn: (workoutType: WorkoutType) =>
-      apiFetch<{ data: Workout }>('/workouts', {
-        method: 'POST',
-        body: JSON.stringify({ logDate: today, workoutType, name: WORKOUT_TYPE_LABELS[workoutType] }),
-      }),
-    onSuccess: (res) => {
-      window.location.href = `/workouts/${res.data.id}`;
-    },
-  });
-
-  // This week's workouts
-  const { data: workoutsData, isLoading: workoutsLoading } = useQuery({
-    queryKey: ['workouts', weekStart, weekEnd],
-    queryFn: () =>
-      apiFetch<{ data: Workout[] }>(`/workouts?from=${weekStart}&to=${weekEnd}&limit=20`),
-  });
-
-  // Last 30 days for streak
-  // Wide enough for the weekly streak to count a real run of weeks; the old
-  // 30-day window capped it at about four.
-  const streakWindowStart = addDays(today, -190);
-  const { data: rangeData } = useQuery({
-    queryKey: ['workouts-range', streakWindowStart, today],
-    queryFn: () =>
-      apiFetch<{ data: { logDate: string; completedAt?: string | null }[] }>(
-        `/workouts/range?from=${streakWindowStart}&to=${today}`,
-      ),
-  });
-
   const { data: profileData } = useQuery({
     queryKey: ['profile'],
     queryFn: () => apiFetch<{ data: UserProfile }>('/users/me/profile'),
   });
-
-  const { data: settingsData } = useQuery({
-    queryKey: ['settings'],
-    queryFn: () => apiFetch<{ data: { preferredUnits: 'METRIC' | 'IMPERIAL' } }>('/users/me/settings'),
+  const { data: weekData, isLoading: weekLoading } = useQuery({
+    queryKey: ['workouts', weekStart, weekEnd],
+    queryFn: () => apiFetch<{ data: Workout[] }>(`/workouts?from=${weekStart}&to=${weekEnd}&limit=20`),
+  });
+  const streakFrom = addDays(today, -371);
+  const { data: rangeData } = useQuery({
+    queryKey: ['workouts-range', streakFrom, today],
+    queryFn: () =>
+      apiFetch<{ data: { logDate: string; completedAt?: string | null }[] }>(
+        `/workouts/range?from=${streakFrom}&to=${today}`,
+      ),
   });
 
-  if (volumeLoading || workoutsLoading) {
-    return <div className="flex justify-center py-12"><Spinner /></div>;
-  }
-
-  const volumeByMuscle = (volumeData?.data?.volumeByMuscle ?? {}) as Partial<Record<MuscleGroup, number>>;
-  const weeklySetTargets = (goalData?.data?.volumeTargets as any)?.weeklySetTargets as
-    | Partial<Record<MuscleGroup, number>>
-    | undefined;
-  const workouts = workoutsData?.data ?? [];
-
-  /**
-   * Only FINISHED workouts count as workouts.
-   *
-   * The AI planner writes next week's sessions as real workouts, so the list
-   * routinely holds days that have not happened yet. Counting those made the
-   * ring read "5 workouts" on a Monday with one session actually done, and
-   * every planned day pushed the streak along with it.
-   *
-   * The ring and the streak MUST use the same rule: the streak is defined as
-   * weeks that met the frequency goal, so counting a planned day for one and
-   * not the other would have the ring say a week was missed while the streak
-   * said it was met.
-   *
-   * Imported HealthKit workouts carry `completedAt` from their end date, so
-   * they keep counting — they are, by definition, sessions that happened.
-   */
-  const finishedWorkouts = workouts.filter((w) => w.completedAt);
-
-  // Streak: consecutive WEEKS that met the weekly training goal. Counting
-  // consecutive days reset on every rest day, which is meaningless for anyone
-  // training a fixed number of days per week.
-  const workoutDates = new Set(
-    (rangeData?.data ?? [])
-      .filter((d) => d.completedAt)
-      .map((d) => d.logDate.split('T')[0]),
+  // ── Streak. Profile's goal is THE goal (one home per thing). ──
+  const weeklyGoal = profileData?.data?.weeklyFrequency ?? goalData?.data?.weeklyFrequency ?? 3;
+  const doneDates = new Set(
+    (rangeData?.data ?? []).filter((d) => d.completedAt).map((d) => d.logDate.slice(0, 10)),
   );
-  // Profile goal first (the one the user sets), then the active training goal,
-  // then a sane default.
-  const weeklyGoal =
-    profileData?.data?.weeklyFrequency ?? goalData?.data?.weeklyFrequency ?? 3;
-  const streakInfo = weeklyStreak(workoutDates, today, weeklyGoal);
-  const streak = streakInfo.weeks;
+  const streak = weeklyStreak(doneDates, today, weeklyGoal);
+  const best = bestWeeklyStreak(doneDates, today, weeklyGoal);
 
-  // Days since last workout
-  let daysSinceWorkout: number | null = null;
-  for (let i = 0; i <= 30; i++) {
-    if (workoutDates.has(addDays(today, -i))) {
-      daysSinceWorkout = i;
-      break;
-    }
-  }
+  // ── The week strip: done / planned / today. ──
+  const weekWorkouts = weekData?.data ?? [];
+  const planDays = new Set(
+    opts.schedule?.status === 'active' ? opts.schedule.week?.days.map((d) => d.dayOfWeek) ?? [] : [],
+  );
+  const strip = DAY_LETTERS.map((letter, i) => {
+    const date = addDays(weekStart, i);
+    const onDay = weekWorkouts.filter((w) => String(w.logDate).slice(0, 10) === date);
+    return {
+      letter,
+      date,
+      done: onDay.some((w) => w.completedAt),
+      planned: planDays.has(i + 1) || onDay.some((w) => !w.completedAt),
+      isToday: date === today,
+    };
+  });
+  const daysDone = strip.filter((d) => d.done).length;
 
-  // Undertrained: muscles with < 50% of weekly target
-  const undertrainedMuscles: MuscleGroup[] = weeklySetTargets
-    ? (Object.entries(weeklySetTargets) as [MuscleGroup, number][])
-        .filter(([m, target]) => target > 0 && (volumeByMuscle[m] ?? 0) < target * 0.5)
-        .map(([m]) => m)
-    : [];
+  // ── Volume against target. ──
+  const targets = ((goalData?.data?.volumeTargets as { weeklySetTargets?: Partial<Record<MuscleGroup, number>> } | undefined)
+    ?.weeklySetTargets ?? {}) as Partial<Record<MuscleGroup, number>>;
+  const volume = (volumeData?.data?.volumeByMuscle ?? {}) as Partial<Record<MuscleGroup, number>>;
+  const hasVolume = Object.values(volume).some((v) => (v ?? 0) > 0);
+  const muscleRows = (Object.keys(targets).length > 0
+    ? (Object.entries(targets) as [MuscleGroup, number][]).filter(([, t]) => t > 0)
+    : (Object.entries(volume) as [MuscleGroup, number][]).filter(([, v]) => v > 0)
+  )
+    .map(([m]) => ({ muscle: m, sets: Math.round(volume[m] ?? 0), target: targets[m] ?? null }))
+    .sort((a, b) => (b.target ?? b.sets) - (a.target ?? a.sets))
+    .slice(0, 6);
+  const lastWeekSets = Object.values(lastWeekVolume?.data?.volumeByMuscle ?? {}).reduce((a, b) => a + (b ?? 0), 0);
 
-  const greeting = getSmartGreeting(profileData?.data, streak, daysSinceWorkout, undertrainedMuscles);
+  const recent = opts.finished;
 
-  /**
-   * Today's sessions that are planned or part-done.
-   *
-   * Pinned above everything else because it is the one thing on this screen
-   * that is asking to be acted on right now. Everything below — the rings, the
-   * streak, the week's list — is a report on what has already happened, and a
-   * session waiting to be started was previously buried at the bottom among
-   * finished ones.
-   *
-   * HealthKit imports are excluded: they arrive already finished, so an
-   * unfinished one would be a recording that never completed rather than a
-   * plan. Sorted so a session already underway comes before an untouched one.
-   */
-  const todaysOpen = workouts
-    .filter((w) => !w.completedAt && String(w.logDate).split('T')[0] === today && w.source !== 'HEALTHKIT')
-    .sort((a, b) => {
-      const done = (w: typeof a) => (w.sets ?? []).filter((s: any) => !s.isWarmup && s.isCompleted).length;
-      return done(b) - done(a);
-    });
+  const firstName = user?.displayName?.split(' ')[0] || 'there';
+  const dateLine = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 uppercase tracking-wide mb-0.5">
-            {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-          </p>
-          <h1 className="text-2xl font-bold tracking-tight">
-            Hi, {user?.displayName?.split(' ')[0] || 'there'}
-          </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-            {greeting.emoji} {greeting.message}
-          </p>
+    <div className="space-y-4">
+      {/* 1 ── Greeting + streak */}
+      <header className="flex items-end justify-between gap-3 pb-1">
+        <div className="min-w-0">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-500 dark:text-indigo-300">{dateLine}</p>
+          <h1 className="truncate text-[34px] font-extrabold leading-tight tracking-tight">Hi, {firstName}</h1>
         </div>
-        <Link
-          href="/coach"
-          data-tutorial="ai-coach"
-          className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-sm shadow-indigo-500/20 hover:bg-indigo-700 active:scale-[0.98] transition-all"
-        >
-          <Sparkles className="h-4 w-4" />
-          AI Coach
-        </Link>
-      </div>
-
-      {/* Today's planned / part-done sessions — above the rings on purpose */}
-      {todaysOpen.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75 animate-ping" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-indigo-500" />
-            </span>
-            <h2 className="text-sm font-semibold text-gray-700 dark:text-gray-200">
-              {todaysOpen.length === 1 ? 'Today’s session' : 'Today’s sessions'}
-            </h2>
-          </div>
-          {todaysOpen.map((w) => {
-            const done = (w.sets ?? []).filter((s: any) => !s.isWarmup && s.isCompleted).length;
-            const total = (w.sets ?? []).filter((s: any) => !s.isWarmup).length;
-            const started = done > 0;
-            return (
-              <Link key={w.id} href={`/workouts/${w.id}`} className="block">
-                <Card className="flex items-center gap-3 border-indigo-200 dark:border-indigo-800/50 bg-indigo-50/50 dark:bg-indigo-950/20 hover:shadow-md transition-shadow active:scale-[0.99]">
-                  <WorkoutTypeIcon
-                    type={w.workoutType}
-                    className="h-6 w-6 shrink-0"
-                    style={{ color: WORKOUT_TYPE_COLORS[w.workoutType] }}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold truncate">
-                      {w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}
-                    </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                      {total === 0
-                        ? 'No exercises yet'
-                        : started
-                          ? `${done} of ${total} sets done`
-                          : `${total} sets planned`}
-                    </p>
-                  </div>
-                  <span className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white">
-                    {started ? 'Continue' : 'Start'}
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </span>
-                </Card>
-              </Link>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Volume rings */}
-      <Card
-        className="relative overflow-hidden border-indigo-200/50 dark:border-indigo-800/30 bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-900/50"
-        data-tutorial="volume-rings"
-      >
-        <div className="pointer-events-none absolute -top-8 -right-8 h-32 w-32 rounded-full bg-indigo-500/5 dark:bg-indigo-400/5 blur-2xl" />
-        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">
-          This week&apos;s volume
-        </p>
-        <VolumeRings
-          workoutCount={finishedWorkouts.length}
-          weeklyFrequency={goalData?.data?.weeklyFrequency}
-          volumeByMuscle={volumeByMuscle}
-          weeklySetTargets={weeklySetTargets}
-          totalWeightKg={volumeData?.data?.totalWeightKg}
-          activeEnergyKcal={volumeData?.data?.activeEnergyKcal}
-          units={settingsData?.data?.preferredUnits}
-          streak={streak}
-          streakDaysThisWeek={streakInfo.thisWeekDays}
-          streakGoal={streakInfo.goal}
-        />
-      </Card>
-
-      {/* Quick start */}
-      <Card className="p-3" data-tutorial="quick-start">
-        <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-2">Quick Start</p>
-        <div className="grid grid-cols-4 gap-2">
-          {(['PUSH', 'PULL', 'LEGS', 'FULL_BODY'] as WorkoutType[]).map((type) => (
-            <button
-              key={type}
-              type="button"
-              onClick={() => createWorkoutMutation.mutate(type)}
-              disabled={createWorkoutMutation.isPending}
-              className="flex flex-col items-center gap-1 p-2 rounded-xl bg-gray-50 dark:bg-gray-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 transition-all active:scale-95"
-            >
-              {/* Coloured by workout type, which the emoji could not be. */}
-              <WorkoutTypeIcon type={type} className="h-5 w-5"
-                style={{ color: WORKOUT_TYPE_COLORS[type] }} />
-              <span className="text-[10px] font-medium text-gray-600 dark:text-gray-300 text-center leading-tight">{WORKOUT_TYPE_LABELS[type]}</span>
-            </button>
-          ))}
-        </div>
-        {/*
-          Stacked, not inline. An icon beside the label in a quarter-width
-          button leaves too little room for two-word types: "Upper Body" and
-          "Lower Body" wrapped mid-button and pushed the row out of line. The
-          row above already solves this by putting the icon above the label,
-          so this one matches it rather than inventing a second treatment.
-        */}
-        <div className="grid grid-cols-4 gap-2 mt-2">
-          {(['UPPER', 'LOWER', 'CARDIO', 'CUSTOM'] as WorkoutType[]).map((type) => (
-            <button
-              key={type}
-              type="button"
-              onClick={() => createWorkoutMutation.mutate(type)}
-              disabled={createWorkoutMutation.isPending}
-              className="flex flex-col items-center gap-1 p-2 rounded-xl bg-gray-50 dark:bg-gray-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 transition-all active:scale-95"
-            >
-              <WorkoutTypeIcon type={type} className="h-5 w-5"
-                style={{ color: WORKOUT_TYPE_COLORS[type] }} />
-              <span className="text-[10px] font-medium text-gray-600 dark:text-gray-300 text-center leading-tight">{WORKOUT_TYPE_LABELS[type]}</span>
-            </button>
-          ))}
-        </div>
-      </Card>
-
-      {/*
-        The only route to these two pages.
-
-        Both have existed and worked for a long time with nothing anywhere
-        linking to them — the bottom nav holds five fixed items and neither is
-        among them. The onboarding tour navigates to both by route, so it was
-        showing new users two screens they could never reach again afterwards.
-      */}
-      <div className="grid grid-cols-2 gap-3">
-        <Link
-          href="/exercises"
-          className="flex items-center gap-2 p-3 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all active:scale-95"
-        >
-          <BookOpen className="h-4 w-4 shrink-0 text-indigo-500" />
-          <span className="flex-1 text-xs font-medium text-gray-700 dark:text-gray-200">Exercise Library</span>
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-        </Link>
-        <Link
-          href="/training-goals"
-          className="flex items-center gap-2 p-3 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all active:scale-95"
-        >
-          <Target className="h-4 w-4 shrink-0 text-emerald-500" />
-          <span className="flex-1 text-xs font-medium text-gray-700 dark:text-gray-200">Training Goals</span>
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-gray-400" />
-        </Link>
-      </div>
-
-      {/* This week's workouts */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-semibold">This Week</h2>
-          <div className="flex items-center gap-3">
-            <Link
-              href="/recap"
-              className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
-            >
-              <BarChart3 className="h-3.5 w-3.5" />
-              Recap
-            </Link>
-            <Link
-              href="/workouts"
-              className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
-            >
-              See all
-            </Link>
-          </div>
-        </div>
-
-        {workouts.length === 0 ? (
-          <Card className="py-10 text-center">
-            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-100 dark:border-indigo-800/50">
-              <WorkoutTypeIcon type="FULL_BODY" className="h-7 w-7 text-indigo-500" />
-            </div>
-            <p className="font-semibold text-gray-700 dark:text-gray-200">No workouts yet this week</p>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Start a session to begin logging</p>
-            <Link
-              href="/workouts"
-              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 active:scale-95 transition-all"
-            >
-              <Plus className="h-4 w-4" />
-              Start a Workout
-            </Link>
-          </Card>
-        ) : (
-          // space-y-2 matches the workouts tab, and finally applies now that
-          // WorkoutCard's Link is a block — see the note there.
-          <div className="space-y-2">
-            {workouts.map((w) => (
-              <WorkoutCard key={w.id} workout={w} />
-            ))}
-          </div>
+        {(streak.weeks > 0 || best > 0) && (
+          <Link
+            href="/progress/awards"
+            className="glass flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold"
+          >
+            {streak.weeks > 0 ? (
+              <>
+                <Flame className="h-4 w-4 text-warmup" aria-hidden /> {streak.weeks}-wk streak
+              </>
+            ) : (
+              <>
+                <Trophy className="h-4 w-4 text-warmup" aria-hidden /> {best}-wk best
+              </>
+            )}
+          </Link>
         )}
+      </header>
+
+      <div className="space-y-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-5 lg:space-y-0">
+        <div className="space-y-4">
+          {/* 2 ── Up Next */}
+          <UpNext opts={opts} sessionName={session?.name} sessionId={session?.workoutId} />
+
+          {/* 3 ── This week */}
+          <Link href="/progress/recap" className="block">
+            <Card variant="glass" className="rounded-[24px] px-5 py-4">
+              <div className="mb-3 flex items-baseline justify-between">
+                <h2 className="font-bold">This week</h2>
+                <span className="text-sm text-gray-500 dark:text-gray-400">
+                  {weekLoading ? '…' : `${daysDone} of ${weeklyGoal} days`}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                {strip.map((d) => (
+                  <div key={d.date} className="flex flex-col items-center gap-1.5">
+                    <span className="text-xs font-medium text-gray-500 dark:text-gray-400">{d.letter}</span>
+                    <span
+                      aria-label={`${d.date}: ${d.done ? 'trained' : d.planned ? 'planned' : 'rest'}`}
+                      className={cn(
+                        'h-8 w-8 rounded-full transition-colors',
+                        d.done
+                          ? 'bg-done'
+                          : d.isToday
+                            ? 'border-2 border-indigo-300 bg-indigo-500/80 shadow-[0_0_16px_var(--accent-glow)]'
+                            : d.planned
+                              ? 'border-2 border-indigo-400/50 bg-transparent'
+                              : 'bg-gray-200 dark:bg-white/[0.07]',
+                      )}
+                    />
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </Link>
+        </div>
+
+        <div className="space-y-4">
+          {/* 4 ── Volume vs target (or last week, before this week has any) */}
+          <Card className="rounded-[24px] px-5 py-4">
+            <div className="mb-3 flex items-baseline justify-between">
+              <h2 className="font-bold">{hasVolume ? (Object.keys(targets).length ? 'Volume vs target' : 'Volume this week') : 'Last week'}</h2>
+              <Link href="/progress/recap" className="inline-flex items-center text-sm text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100">
+                Recap <ChevronRight className="h-4 w-4" />
+              </Link>
+            </div>
+            {volumeLoading ? (
+              <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-8" />)}</div>
+            ) : hasVolume ? (
+              <div className="space-y-3">
+                {muscleRows.map((r) => {
+                  const pct = r.target ? Math.min(100, (r.sets / r.target) * 100) : 100;
+                  return (
+                    <div key={r.muscle}>
+                      <div className="mb-1 flex justify-between text-sm">
+                        <span>{MUSCLE_GROUP_LABELS[r.muscle]}</span>
+                        <span className="tabular-nums text-gray-500 dark:text-gray-400">
+                          {r.sets}{r.target ? ` / ${r.target}` : ''} sets
+                        </span>
+                      </div>
+                      <div className="h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-white/[0.07]">
+                        <div
+                          className="h-full rounded-full transition-[width] duration-500"
+                          style={{ width: `${pct}%`, background: MUSCLE_GROUP_COLORS[r.muscle] }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                {lastWeekSets > 0
+                  ? `${Math.round(lastWeekSets)} working sets last week. This week’s bars fill in as you train.`
+                  : 'Your weekly volume shows up here once you log a session.'}
+              </p>
+            )}
+          </Card>
+
+          {/* 5 ── Recent */}
+          {recent.length > 0 && (
+            <section>
+              <div className="mb-2 flex items-baseline justify-between px-1">
+                <h2 className="font-bold">Recent</h2>
+                <Link href="/plan/calendar" className="inline-flex items-center text-sm text-gray-500 dark:text-gray-400">
+                  See all <ChevronRight className="h-4 w-4" />
+                </Link>
+              </div>
+              <div className="space-y-2">
+                {recent.slice(0, 3).map((w) => (
+                  <WorkoutCard key={w.id} workout={w} />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
       </div>
     </div>
+  );
+}
+
+/** The hero: the single next action. */
+function UpNext({
+  opts,
+  sessionName,
+  sessionId,
+}: {
+  opts: ReturnType<typeof useStartOptions>;
+  sessionName?: string;
+  sessionId?: string;
+}) {
+  const startPlan = useStartPlanToday();
+  const { open } = useStartSheet();
+
+  if (opts.isLoading) return <Skeleton className="h-64 rounded-[24px]" />;
+
+  const shell = (eyebrow: string, children: React.ReactNode, chip?: { label: string; color: string }) => (
+    <section className="glass relative overflow-hidden rounded-[28px] p-5">
+      {/* A wash of accent behind the glass, so the hero reads as the hero. */}
+      <div aria-hidden className="pointer-events-none absolute -left-16 -top-24 h-64 w-64 rounded-full bg-indigo-500/25 blur-3xl" />
+      <div className="relative">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-500 dark:text-indigo-300">{eyebrow}</p>
+          {chip && (
+            <span
+              className="rounded-full px-3 py-1 text-xs font-bold"
+              style={{ color: chip.color, background: `${chip.color}22` }}
+            >
+              {chip.label}
+            </span>
+          )}
+        </div>
+        {children}
+      </div>
+    </section>
+  );
+
+  // A session already running.
+  if (sessionId) {
+    return shell(
+      'In progress',
+      <>
+        <h2 className="mb-1 text-2xl font-extrabold tracking-tight">{sessionName ?? 'Workout'}</h2>
+        <p className="mb-5 text-sm text-gray-500 dark:text-gray-400">Pick up where you left off.</p>
+        <Link href={`/workouts/${sessionId}`}>
+          <Button size="lg" className="w-full"><Dumbbell className="h-4 w-4" /> Resume</Button>
+        </Link>
+      </>,
+    );
+  }
+
+  // Something already on today (started earlier, or written ahead by the planner).
+  if (opts.openToday) {
+    const w = opts.openToday;
+    const names = [...new Map((w.sets ?? []).map((s) => [s.exerciseId, s.exercise?.name ?? 'Exercise'])).values()];
+    return shell(
+      'Up next · Today',
+      <>
+        <h2 className="mb-1 text-2xl font-extrabold tracking-tight">{w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}</h2>
+        <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">{names.length} exercises</p>
+        <ul className="mb-5 space-y-2 text-[15px]">
+          {names.slice(0, 3).map((n, i) => <li key={i}>{n}</li>)}
+          {names.length > 3 && <li className="text-sm text-gray-500 dark:text-gray-400">+ {names.length - 3} more</li>}
+        </ul>
+        <Link href={`/workouts/${w.id}?start=1`}>
+          <Button size="lg" className="w-full"><Play className="h-4 w-4 fill-current" /> Start workout</Button>
+        </Link>
+      </>,
+      { label: WORKOUT_TYPE_LABELS[w.workoutType], color: WORKOUT_TYPE_COLORS[w.workoutType] },
+    );
+  }
+
+  const { program, schedule, planToday } = opts;
+
+  // Today's program session.
+  if (program && schedule && planToday) {
+    return shell(
+      'Up next · Today',
+      <>
+        <h2 className="mb-1 text-2xl font-extrabold tracking-tight">{planToday.focus || WORKOUT_TYPE_LABELS[planToday.workoutType]}</h2>
+        <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
+          Week {schedule.currentWeek}
+          {schedule.week?.isDeload ? ' (deload)' : ''} · {planToday.exercises.length} exercises · ~{estimateMinutes(planToday)} min
+        </p>
+        <ul className="mb-5 space-y-2.5">
+          {planToday.exercises.slice(0, 3).map((e, i) => (
+            <li key={i} className="flex justify-between gap-3 text-[15px]">
+              <span className="truncate">{e.name}</span>
+              <span className="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">
+                {e.sets} × {parseProgramTarget(e.reps).label}
+              </span>
+            </li>
+          ))}
+          {planToday.exercises.length > 3 && (
+            <li className="text-sm text-gray-500 dark:text-gray-400">+ {planToday.exercises.length - 3} more</li>
+          )}
+        </ul>
+        <Button
+          size="lg"
+          className="w-full"
+          isLoading={startPlan.isPending}
+          onClick={() => startPlan.mutate({ program, weekNumber: schedule.currentWeek, day: planToday })}
+        >
+          {!startPlan.isPending && <Play className="h-4 w-4 fill-current" />}
+          {startPlan.isPending ? 'Building your session…' : 'Start workout'}
+        </Button>
+      </>,
+      { label: WORKOUT_TYPE_LABELS[planToday.workoutType], color: WORKOUT_TYPE_COLORS[planToday.workoutType] },
+    );
+  }
+
+  // The program ran its course.
+  if (program && schedule?.status === 'completed') {
+    return shell(
+      'Program complete',
+      <>
+        <h2 className="mb-1 text-2xl font-extrabold tracking-tight">{program.name}</h2>
+        <p className="mb-5 text-sm text-gray-500 dark:text-gray-400">
+          All {program.durationWeeks} weeks done. See how it went, then line up the next block.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <Link href={`/programs/${program.id}/summary`}>
+            <Button variant="glass" size="lg" className="w-full">Summary</Button>
+          </Link>
+          <Link href={`/plan?next=${program.id}`}>
+            <Button size="lg" className="w-full"><Sparkles className="h-4 w-4" /> Next block</Button>
+          </Link>
+        </div>
+      </>,
+    );
+  }
+
+  // A rest day inside a running program: say so, and show what's next.
+  if (program && schedule?.status === 'active') {
+    const later = schedule.week?.days.filter((d) => d.dayOfWeek > schedule.todayDow) ?? [];
+    const next = later[0];
+    return shell(
+      'Rest day',
+      <>
+        <h2 className="mb-1 flex items-center gap-2 text-2xl font-extrabold tracking-tight">
+          <Moon className="h-5 w-5 text-indigo-400" aria-hidden /> Recover today
+        </h2>
+        <p className="mb-5 text-sm text-gray-500 dark:text-gray-400">
+          {next
+            ? `Next: ${next.focus || WORKOUT_TYPE_LABELS[next.workoutType]} on ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][next.dayOfWeek - 1]}.`
+            : `That’s week ${schedule.currentWeek} of ${program.durationWeeks} done.`}
+        </p>
+        <Button variant="glass" size="lg" className="w-full" onClick={open}>Train anyway</Button>
+      </>,
+    );
+  }
+
+  // No plan at all. A neutral nudge — not "it's been 25 days".
+  const last = opts.repeat[0];
+  return shell(
+    'Up next',
+    <>
+      <h2 className="mb-1 text-2xl font-extrabold tracking-tight">
+        {last ? 'Back at it?' : 'Your first session'}
+      </h2>
+      <p className="mb-5 text-sm text-gray-500 dark:text-gray-400">
+        {last
+          ? `Your last was ${last.name ?? WORKOUT_TYPE_LABELS[last.workoutType]}. Repeat it, or pick something new.`
+          : 'Pick a template, repeat a past workout, or have the AI build one.'}
+      </p>
+      <div className={cn('grid gap-2', program == null && 'grid-cols-[1fr_auto]')}>
+        <Button size="lg" className="w-full" onClick={open}><Play className="h-4 w-4 fill-current" /> Pick a workout</Button>
+        {program == null && (
+          <Link href="/plan" aria-label="Plan a program">
+            <Button variant="glass" size="lg"><CalendarPlus className="h-4 w-4" /></Button>
+          </Link>
+        )}
+      </div>
+    </>,
   );
 }

@@ -1,9 +1,12 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
+import { copyWorkout } from '@/lib/start-workout';
 import { Card } from '@/components/ui/Card';
+import { Sheet } from '@/components/ui/Sheet';
 import { Spinner } from '@/components/ui/Spinner';
 import { WORKOUT_TYPE_LABELS, WORKOUT_TYPE_COLORS, MUSCLE_GROUP_LABELS } from '@fittrackr/shared';
 import type { Workout, WorkoutType, Exercise, MuscleGroup } from '@fittrackr/shared';
@@ -62,6 +65,15 @@ export default function WorkoutsPage() {
   // AI flow state
   type FlowMode = null | 'ai-generate' | 'import';
   const [flowMode, setFlowMode] = useState<FlowMode>(null);
+  // The Start sheet's "AI generate" and "Import screenshot" land here with
+  // ?mode=ai|import, opening the flow for today.
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  useEffect(() => {
+    const mode = searchParams.get('mode');
+    if (mode === 'ai') setFlowMode('ai-generate');
+    else if (mode === 'import') setFlowMode('import');
+  }, [searchParams]);
   const [aiForm, setAiForm] = useState({ workoutType: '' as WorkoutType | '', preferences: '' });
   const [aiPreview, setAiPreview] = useState<AiWorkout | null>(null);
   const [aiError, setAiError] = useState('');
@@ -156,68 +168,8 @@ export default function WorkoutsPage() {
    * program flow already does this; worth replacing in both places at once.
    */
   const copyWorkoutMutation = useMutation({
-    mutationFn: async ({ id, logDate }: { id: string; logDate: string }) => {
-      // Read the source in full rather than trusting the list payload, which
-      // carries only what the cards render.
-      const src = await apiFetch<{ data: Workout }>(`/workouts/${id}`);
-      const w = src.data;
-
-      const created = await apiFetch<{ data: { id: string } }>('/workouts', {
-        method: 'POST',
-        body: JSON.stringify({
-          logDate,
-          workoutType: w.workoutType,
-          name: w.name ?? undefined,
-          notes: w.notes ?? undefined,
-          // Deliberately NOT copied: programId/programWeek/programDay. A copy
-          // is the athlete's own session, and inheriting the link would count
-          // it twice against program adherence.
-        }),
-      });
-      const newId = created.data.id;
-
-      // Superset group ids are uuids scoped to one workout. Reusing them would
-      // leave two workouts sharing a grouping key, so each group is remapped.
-      const groupMap = new Map<string, string>();
-      const sets = [...(w.sets ?? [])].sort((a, b) => a.setNumber - b.setNumber);
-
-      for (const s of sets) {
-        let supersetGroupId: string | null = null;
-        if (s.supersetGroupId) {
-          if (!groupMap.has(s.supersetGroupId)) {
-            groupMap.set(s.supersetGroupId, crypto.randomUUID());
-          }
-          supersetGroupId = groupMap.get(s.supersetGroupId)!;
-        }
-        await apiFetch(`/workouts/${newId}/sets`, {
-          method: 'POST',
-          body: JSON.stringify({
-            exerciseId: s.exerciseId,
-            setNumber: s.setNumber,
-            reps: s.reps ?? null,
-            weightKg: s.weightKg ?? null,
-            bodyweightKg: s.bodyweightKg ?? null,
-            durationSec: s.durationSec ?? null,
-            distanceM: s.distanceM ?? null,
-            rpe: s.rpe ?? null,
-            isWarmup: s.isWarmup,
-            isCompleted: false,
-            supersetGroupId,
-            notes: s.notes ?? null,
-          }),
-        });
-      }
-
-      // Order is a property of the workout, not of its sets, so it has to be
-      // sent separately or the copy comes out in insertion order.
-      if (Array.isArray(w.exerciseOrder) && w.exerciseOrder.length > 0) {
-        await apiFetch(`/workouts/${newId}/exercise-order`, {
-          method: 'PATCH',
-          body: JSON.stringify({ exerciseOrder: w.exerciseOrder }),
-        });
-      }
-      return { id: newId };
-    },
+    // Shared with the Start sheet's "repeat last" — see lib/start-workout.
+    mutationFn: ({ id, logDate }: { id: string; logDate: string }) => copyWorkout(id, logDate),
     onSuccess: (_res, { logDate }) => {
       queryClient.invalidateQueries({ queryKey: ['workouts'] });
       queryClient.invalidateQueries({ queryKey: ['workouts-range'] });
@@ -600,11 +552,6 @@ export default function WorkoutsPage() {
       );
     })()}
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Workouts</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Track your training sessions</p>
-      </div>
-
       {/* Calendar */}
       <Card className="p-3">
         <div className="flex items-center justify-between mb-3">
@@ -842,8 +789,9 @@ export default function WorkoutsPage() {
             <div className="grid grid-cols-4 gap-2">
               {(['PUSH', 'PULL', 'LEGS', 'FULL_BODY'] as WorkoutType[]).map((type) => (
                 <button key={type} type="button"
-                  onClick={() => createMutation.mutate({ workoutType: type, logDate: selectedDate })}
-                  disabled={createMutation.isPending}
+                  // A draft: nothing is saved until Start (browsing used to leave
+                  // empty workouts behind).
+                  onClick={() => router.push(`/workouts/new?type=${type}&date=${selectedDate}`)}
                   className="flex flex-col items-center gap-1 p-2 rounded-xl bg-gray-50 dark:bg-gray-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 transition-all active:scale-95">
                   {/* Coloured by workout type, which the emoji could not be. */}
                   <WorkoutTypeIcon type={type} className="h-5 w-5"
@@ -856,8 +804,9 @@ export default function WorkoutsPage() {
             <div className="grid grid-cols-4 gap-2">
               {(['UPPER', 'LOWER', 'CARDIO', 'CUSTOM'] as WorkoutType[]).map((type) => (
                 <button key={type} type="button"
-                  onClick={() => createMutation.mutate({ workoutType: type, logDate: selectedDate })}
-                  disabled={createMutation.isPending}
+                  // A draft: nothing is saved until Start (browsing used to leave
+                  // empty workouts behind).
+                  onClick={() => router.push(`/workouts/new?type=${type}&date=${selectedDate}`)}
                   className="flex flex-col items-center gap-1 p-2 rounded-xl bg-gray-50 dark:bg-gray-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 transition-all active:scale-95">
                   <WorkoutTypeIcon type={type} className="h-5 w-5"
                     style={{ color: WORKOUT_TYPE_COLORS[type] }} />
@@ -884,22 +833,13 @@ export default function WorkoutsPage() {
       </div>
 
       {/* ── AI Generate / Import panel ── */}
-      {flowMode && (
-        <Card className="space-y-4">
-          {/* Header */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              {flowMode === 'ai-generate'
-                ? <Sparkles className="h-4 w-4 text-indigo-500" />
-                : <Camera className="h-4 w-4 text-purple-500" />}
-              <p className="text-sm font-semibold">
-                {flowMode === 'ai-generate' ? 'AI Generate Workout' : 'Import from Screenshot'}
-              </p>
-            </div>
-            <button type="button" onClick={closeFlow} className="p-1 text-gray-400 hover:text-gray-600">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+      {/* ── AI Generate / Import — a sheet, so it opens where you are rather than below the fold ── */}
+      <Sheet
+        open={flowMode != null}
+        onClose={closeFlow}
+        title={flowMode === 'ai-generate' ? 'AI generate a workout' : 'Import from a screenshot'}
+      >
+        <div className="space-y-4">
 
           {/* AI Generate form */}
           {flowMode === 'ai-generate' && !aiPreview && (
@@ -1046,8 +986,8 @@ export default function WorkoutsPage() {
               </button>
             </div>
           )}
-        </Card>
-      )}
+        </div>
+      </Sheet>
     </div>
     </>
   );

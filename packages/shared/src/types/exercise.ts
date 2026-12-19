@@ -121,6 +121,13 @@ export interface Program {
   aiModel: string;
   isActive: boolean;
   createdAt: string;
+  /**
+   * Monday of the first week, and the last day of the final week (YYYY-MM-DD).
+   * Derived on the server from the first session logged against the program
+   * (see program-schedule.ts). Optional because older API builds omit them.
+   */
+  startDate?: string;
+  endDate?: string;
 }
 
 export interface ProgramData {

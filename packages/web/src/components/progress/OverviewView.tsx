@@ -185,8 +185,9 @@ const KG_PER_LB = 0.453592;
 const LB_PER_KG = 2.20462;
 const IN_PER_CM = 1 / 2.54;
 
-export default function TrendsPage() {
-  const [tab, setTab] = useState<TrendsTab>('training');
+/** `view` picks the Progress sub-view: Overview (training) or Body. */
+export default function OverviewView({ view = 'training' }: { view?: TrendsTab }) {
+  const tab = view;
   const today = todayString();
   const weekStart = addDays(today, -((new Date().getDay() + 6) % 7));
   const weekEnd = addDays(weekStart, 6);
@@ -326,35 +327,6 @@ export default function TrendsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 uppercase tracking-wide mb-0.5">
-          TRENDS
-        </p>
-        <h1 className="text-2xl font-bold tracking-tight">Trends</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Track your progress over time</p>
-      </div>
-
-      {/* Tab bar */}
-      <div className="flex rounded-lg bg-gray-100 dark:bg-gray-800 p-1" data-tutorial="trends-tabs">
-        {([
-          { key: 'training' as const, label: 'Training', icon: TrendingUp },
-          { key: 'measurements' as const, label: 'Body', icon: Ruler },
-        ]).map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            onClick={() => setTab(key)}
-            className={`flex-1 flex items-center justify-center gap-1.5 rounded-md py-2 px-3 text-xs font-medium transition-colors ${
-              tab === key
-                ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-700 dark:text-gray-100'
-                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-            }`}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            {label}
-          </button>
-        ))}
-      </div>
-
       {/* ── Training tab ── */}
       {tab === 'training' && (
         <div className="space-y-6">

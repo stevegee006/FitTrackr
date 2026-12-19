@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#4f46e5',
+  themeColor: '#070a14',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
@@ -55,9 +55,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="apple-touch-startup-image" href="/splash/v2-iPad_Air_11.png" media="screen and (device-width: 820px) and (device-height: 1180px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
         <link rel="apple-touch-startup-image" href="/splash/v2-iPad_mini_6.png" media="screen and (device-width: 744px) and (device-height: 1133px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
       </head>
-      <body className="bg-gradient-to-br from-gray-50 via-white to-gray-100 text-gray-900 dark:bg-none dark:bg-gray-950 dark:text-gray-100 antialiased">
-        <div className="pointer-events-none fixed inset-0 z-0 hidden dark:block">
-          <div className="absolute -top-40 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-emerald-500/5 blur-3xl" />
+      <body className="text-gray-900 dark:text-gray-100 antialiased">
+        {/* The colour fields glass needs behind it to read as glass. */}
+        <div aria-hidden className="ft-ambient">
+          <span />
+          <span />
+          <span />
         </div>
         <ThemeProvider>
           <QueryProvider>
