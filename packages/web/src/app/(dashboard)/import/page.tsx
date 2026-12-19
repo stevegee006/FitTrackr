@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useMutation } from '@tanstack/react-query';
 import { UploadCloud } from 'lucide-react';
 import Link from 'next/link';
@@ -49,22 +50,17 @@ export default function ImportPage() {
 
   return (
     <div className="mx-auto max-w-lg space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Import Workouts</h1>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Upload a CSV export from your previous fitness app
-        </p>
-      </div>
+      <PageHeader title="Import workouts" subtitle="Upload a CSV export from your previous fitness app" back="/profile/settings" />
 
       <Card>
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="flex w-full flex-col items-center gap-3 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600 p-10 text-center transition-colors hover:border-emerald-400 hover:bg-emerald-50/50 dark:hover:border-emerald-500 dark:hover:bg-emerald-950/20"
+          className="flex w-full flex-col items-center gap-3 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600 p-10 text-center transition-colors hover:border-indigo-400 hover:bg-indigo-50/50 dark:hover:border-indigo-500 dark:hover:bg-indigo-950/20"
         >
           <UploadCloud className="h-10 w-10 text-gray-400 dark:text-gray-500" />
           {fileName ? (
-            <span className="text-sm font-medium text-emerald-600 dark:text-emerald-400">{fileName}</span>
+            <span className="text-sm font-medium text-indigo-600 dark:text-indigo-300">{fileName}</span>
           ) : (
             <>
               <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -108,8 +104,8 @@ export default function ImportPage() {
       {mutation.isSuccess && summary && (
         <Card className="space-y-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40">
-              <UploadCloud className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-900/40">
+              <UploadCloud className="h-5 w-5 text-indigo-600 dark:text-indigo-300" />
             </div>
             <div>
               <p className="font-semibold text-gray-900 dark:text-gray-100">Import complete</p>

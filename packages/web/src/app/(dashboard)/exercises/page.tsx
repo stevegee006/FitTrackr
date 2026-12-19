@@ -86,7 +86,7 @@ function CreateExerciseModal({ onClose }: { onClose: () => void }) {
       <div className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 shadow-xl p-6 space-y-5">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">New Exercise</h2>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"

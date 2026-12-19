@@ -446,7 +446,7 @@ export default function OverviewView({ view = 'training' }: { view?: TrendsTab }
             <Card className="py-3 px-3">
               <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">Current weight</p>
               <p className="text-lg font-bold text-gray-900 dark:text-gray-100">
-                {latestWeight != null ? `${latestWeight.toFixed(1)}` : '—'}
+                {latestWeight != null ? `${Math.round(latestWeight * 10) / 10}` : '—'}
               </p>
               <p className="text-[10px] text-gray-400 mt-0.5">
                 {latestWeight != null ? (isImperial ? 'lbs' : 'kg') : 'No data'}
@@ -455,7 +455,7 @@ export default function OverviewView({ view = 'training' }: { view?: TrendsTab }
             <Card className="py-3 px-3">
               <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">30d change</p>
               <p className={`text-lg font-bold ${weightChange != null ? (weightChange <= 0 ? 'text-indigo-500' : 'text-red-400') : 'text-gray-900 dark:text-gray-100'}`}>
-                {weightChange != null ? `${weightChange > 0 ? '+' : ''}${weightChange.toFixed(1)}` : '—'}
+                {weightChange != null ? `${weightChange > 0 ? '+' : ''}${Math.round(weightChange * 10) / 10}` : '—'}
               </p>
               <p className="text-[10px] text-gray-400 mt-0.5">
                 {weightChange != null ? (isImperial ? 'lbs' : 'kg') : 'No data'}

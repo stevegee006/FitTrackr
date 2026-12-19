@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { setCountLabel } from '@/lib/units';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
@@ -14,7 +15,7 @@ import { todayString, parseDateLocal, formatDate, formatDuration, formatDistance
 import { inferExerciseDetails } from '@/lib/infer-exercise';
 import { WorkoutTypeIcon } from '@/components/workout/WorkoutTypeIcon';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Dumbbell, Clock, Sparkles, Camera, X, Check, ImageIcon, Plus, Trash2, BarChart3, HeartPulse, Route, CalendarDays, Copy as CopyIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Dumbbell, Clock, Sparkles, Camera, X, Check, ImageIcon, Plus, Trash2, BarChart3, HeartPulse, Route, CalendarDays, Copy as CopyIcon, MoreHorizontal } from 'lucide-react';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -53,6 +54,8 @@ interface AiWorkout {
 }
 
 
+const menuRow = 'flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[15px] font-medium hover:bg-black/5 dark:hover:bg-white/[0.06]';
+
 export default function WorkoutsPage() {
   const queryClient = useQueryClient();
   const today = todayString();
@@ -82,6 +85,8 @@ export default function WorkoutsPage() {
   // The workout being rescheduled, plus the date picked for it. Held as the
   // whole workout rather than an id so the modal can name it.
   const [moveWorkout, setMoveWorkout] = useState<Workout | null>(null);
+  /** The day card whose ••• sheet is open. */
+  const [menuFor, setMenuFor] = useState<Workout | null>(null);
   const [moveDate, setMoveDate] = useState<string>('');
   // Move and copy share one modal — same picker, same quick chips, one verb
   // apart. Two near-identical modals would drift.
@@ -555,12 +560,12 @@ export default function WorkoutsPage() {
       {/* Calendar */}
       <Card className="p-3">
         <div className="flex items-center justify-between mb-3">
-          <button type="button" onClick={() => setMonthOffset((m) => m - 1)}
+          <button aria-label="Previous" type="button" onClick={() => setMonthOffset((m) => m - 1)}
             className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
             <ChevronLeft className="h-4 w-4" />
           </button>
           <span className="text-sm font-semibold">{monthLabel}</span>
-          <button type="button" onClick={() => setMonthOffset((m) => Math.min(m + 1, 0))} disabled={monthOffset === 0}
+          <button aria-label="Next" type="button" onClick={() => setMonthOffset((m) => Math.min(m + 1, 0))} disabled={monthOffset === 0}
             className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30">
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -645,7 +650,7 @@ export default function WorkoutsPage() {
           <div className="space-y-2">
             {selectedWorkouts.map((w) => {
               const color = WORKOUT_TYPE_COLORS[w.workoutType] ?? '#6b7280';
-              const setCount = (w.sets ?? []).filter((s: any) => !s.isWarmup).length;
+              const setLabel = setCountLabel(w.sets as any, !!w.completedAt);
               // Only a session still to be done can be rescheduled. A finished
               // one is history, and a HealthKit import is a recording with a
               // real timestamp — moving either would be rewriting what
@@ -666,10 +671,7 @@ export default function WorkoutsPage() {
                           or the move button (still planned), then copy. The
                           first two share a slot because they are exclusive;
                           copy needs one of its own. */}
-                      <div className={`flex-1 px-3 py-2.5 min-w-0 ${
-                        canCopy && (w.completedAt || canMove) ? 'pr-24'
-                          : (w.completedAt || canMove || canCopy) ? 'pr-16' : 'pr-10'
-                      }`}>
+                      <div className="flex-1 px-3 py-2.5 min-w-0 pr-12">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-sm font-semibold truncate">{w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}</p>
                           <span className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0"
@@ -686,9 +688,9 @@ export default function WorkoutsPage() {
                               <HeartPulse className="h-3 w-3" />Health
                             </span>
                           )}
-                          {setCount > 0 && (
+                          {setLabel && (
                             <span className="inline-flex items-center gap-1 text-xs text-gray-500">
-                              <Dumbbell className="h-3 w-3" />{setCount} sets
+                              <Dumbbell className="h-3 w-3" />{setLabel}
                             </span>
                           )}
                           {formatDistance(w.distanceM, preferredUnits) && (
@@ -711,61 +713,42 @@ export default function WorkoutsPage() {
                       </div>
                     </Card>
                   </Link>
-                  {/* Straight to the recap for a session already finished. A
-                      SIBLING of the card's Link, not nested inside it — nested
-                      anchors are invalid and the inner one is ignored. */}
-                  {w.completedAt && (
-                    <Link
-                      href={`/workouts/${w.id}/summary`}
-                      className="absolute right-10 top-1/2 -translate-y-1/2 p-2 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 transition-colors"
-                      title="Workout summary"
-                      aria-label="Workout summary"
-                    >
-                      <BarChart3 className="h-4 w-4" />
-                    </Link>
-                  )}
-                  {/* Reschedule. Occupies the same slot as the summary link,
-                      which is safe because the two conditions are exclusive. */}
-                  {canMove && (
-                    <button
-                      type="button"
-                      onClick={(e) => { e.preventDefault(); setMoveMode('move'); setMoveWorkout(w); setMoveDate(String(w.logDate).split('T')[0]); }}
-                      className="absolute right-10 top-1/2 -translate-y-1/2 p-2 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 transition-colors"
-                      title="Move to another day"
-                      aria-label="Move to another day"
-                    >
-                      <CalendarDays className="h-4 w-4" />
-                    </button>
-                  )}
-                  {/* Copy. Its own slot, since unlike move it coexists with the
-                      summary link on a finished session. Defaults the picker to
-                      tomorrow rather than today — copying onto the same day is
-                      allowed but is rarely what is meant. */}
-                  {canCopy && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setMoveMode('copy');
-                        setMoveWorkout(w);
-                        setMoveDate(shiftDate(String(w.logDate).split('T')[0], 1));
-                      }}
-                      className="absolute right-[4.5rem] top-1/2 -translate-y-1/2 p-2 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 transition-colors"
-                      title="Copy to another day"
-                      aria-label="Copy to another day"
-                    >
-                      <CopyIcon className="h-4 w-4" />
-                    </button>
-                  )}
-                  {/* Delete button — always visible on mobile, hover on desktop */}
+                  {/* One visible ••• menu. The summary, move, copy and delete
+                      buttons used to sit over the card as four bare icons, and
+                      on a desktop delete only appeared on hover. */}
                   <button
                     type="button"
-                    onClick={(e) => { e.preventDefault(); setConfirmDeleteId(w.id); }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors sm:opacity-0 sm:group-hover:opacity-100"
-                    title="Delete workout"
+                    onClick={(e) => { e.preventDefault(); setMenuFor(w); }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-2 text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+                    aria-label={`Options for ${w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}`}
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <MoreHorizontal className="h-4 w-4" />
                   </button>
+                  <Sheet open={menuFor?.id === w.id} onClose={() => setMenuFor(null)} title={w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}>
+                    <div className="space-y-1 pb-2">
+                      {w.completedAt && (
+                        <Link href={`/workouts/${w.id}/summary`} className={menuRow}>
+                          <BarChart3 className="h-4 w-4 text-gray-500" aria-hidden /> Summary
+                        </Link>
+                      )}
+                      {canMove && (
+                        <button type="button" className={menuRow}
+                          onClick={() => { setMenuFor(null); setMoveMode('move'); setMoveWorkout(w); setMoveDate(String(w.logDate).split('T')[0]); }}>
+                          <CalendarDays className="h-4 w-4 text-gray-500" aria-hidden /> Move to another day
+                        </button>
+                      )}
+                      {canCopy && (
+                        <button type="button" className={menuRow}
+                          onClick={() => { setMenuFor(null); setMoveMode('copy'); setMoveWorkout(w); setMoveDate(shiftDate(String(w.logDate).split('T')[0], 1)); }}>
+                          <CopyIcon className="h-4 w-4 text-gray-500" aria-hidden /> Copy to another day
+                        </button>
+                      )}
+                      <button type="button" className={`${menuRow} text-rose-600 dark:text-alert`}
+                        onClick={() => { setMenuFor(null); setConfirmDeleteId(w.id); }}>
+                        <Trash2 className="h-4 w-4" aria-hidden /> Delete
+                      </button>
+                    </div>
+                  </Sheet>
                 </div>
               );
             })}
@@ -899,7 +882,7 @@ export default function WorkoutsPage() {
                     <div key={idx} className="relative rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 aspect-video">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={img} alt={`Screenshot ${idx + 1}`} className="w-full h-full object-cover" />
-                      <button type="button" onClick={() => removeImportImage(idx)}
+                      <button aria-label="Close" type="button" onClick={() => removeImportImage(idx)}
                         className="absolute top-1 right-1 p-0.5 rounded-full bg-black/60 text-white hover:bg-black/80">
                         <X className="h-3 w-3" />
                       </button>

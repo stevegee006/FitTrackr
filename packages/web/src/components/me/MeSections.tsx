@@ -381,7 +381,7 @@ function PasskeyCard() {
                   {pk.lastUsedAt && ` · Last used ${new Date(pk.lastUsedAt).toLocaleDateString()}`}
                 </p>
               </div>
-              <button
+              <button aria-label="Delete"
                 onClick={() => deleteMutation.mutate(pk.id)}
                 disabled={deleteMutation.isPending}
                 className="ml-2 p-2 text-gray-400 hover:text-red-500 transition-colors"
@@ -919,7 +919,7 @@ function PhotoCard({ photo, onDelete, onView }: { photo: ProgressPhotoMeta; onDe
             </button>
           </div>
         ) : (
-          <button
+          <button aria-label="Delete"
             onClick={() => setConfirmDelete(true)}
             className="mt-1 p-1 text-gray-400 hover:text-red-500 transition-colors"
           >
@@ -1102,7 +1102,7 @@ export function PhotosTab() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
           onClick={() => setLightbox(null)}
         >
-          <button
+          <button aria-label="Close"
             onClick={() => setLightbox(null)}
             className="absolute top-4 right-4 text-white/80 hover:text-white z-10"
           >
@@ -1364,6 +1364,10 @@ function PlateSettingsCard({ isImperial }: { isImperial: boolean }) {
                     : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
                 }`}
                 title={
+                  bar.perSide === false
+                    ? 'Loads one side only — the calculator will not halve the target'
+                    : 'Loads both sides — the calculator splits the target in half'
+                } aria-label={
                   bar.perSide === false
                     ? 'Loads one side only — the calculator will not halve the target'
                     : 'Loads both sides — the calculator splits the target in half'

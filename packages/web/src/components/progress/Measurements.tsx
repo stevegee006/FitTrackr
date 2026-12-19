@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { displayWeight } from '@/lib/units';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { todayString } from '@/lib/utils';
@@ -14,12 +15,7 @@ import type { BodyMeasurement } from '@fittrackr/shared';
 // Conversion helpers
 const CM_PER_INCH = 2.54;
 const KG_PER_LB = 0.453592;
-const LB_PER_KG = 2.20462;
 const IN_PER_CM = 1 / CM_PER_INCH;
-
-function kgToLbs(kg: number): number {
-  return Math.round(kg * LB_PER_KG * 10) / 10;
-}
 
 function lbsToKg(lbs: number): number {
   return Math.round(lbs * KG_PER_LB * 100) / 100;
@@ -268,15 +264,15 @@ export function MeasurementsTab() {
                     {m.chest != null && <span>Chest: {displayVal(m.chest)}{unitLabel}</span>}
                     {m.neck != null && <span>Neck: {displayVal(m.neck)}{unitLabel}</span>}
                     {m.shoulder != null && <span>Shoulder: {displayVal(m.shoulder)}{unitLabel}</span>}
-                    {m.weightKg != null && <span className="font-medium">Wt: {isImperial ? kgToLbs(m.weightKg).toFixed(1) + 'lbs' : m.weightKg.toFixed(1) + 'kg'}</span>}
+                    {m.weightKg != null && <span className="font-medium">Wt: {displayWeight(m.weightKg, isImperial ? 'IMPERIAL' : 'METRIC')}{isImperial ? ' lb' : ' kg'}</span>}
                     {m.bodyFatPct != null && <span>BF: {m.bodyFatPct.toFixed(1)}%</span>}
-                    {m.leanMassKg != null && <span>Lean: {isImperial ? kgToLbs(m.leanMassKg).toFixed(1) + 'lbs' : m.leanMassKg.toFixed(1) + 'kg'}</span>}
+                    {m.leanMassKg != null && <span>Lean: {displayWeight(m.leanMassKg, isImperial ? 'IMPERIAL' : 'METRIC')}{isImperial ? ' lb' : ' kg'}</span>}
                   </div>
                   {m.notes && (
                     <p className="mt-1 text-xs text-gray-400 dark:text-gray-500 italic">{m.notes}</p>
                   )}
                 </div>
-                <button
+                <button aria-label="Delete"
                   onClick={() => deleteMutation.mutate(m.id)}
                   disabled={deleteMutation.isPending}
                   className="ml-2 p-2 text-gray-400 hover:text-red-500 transition-colors"

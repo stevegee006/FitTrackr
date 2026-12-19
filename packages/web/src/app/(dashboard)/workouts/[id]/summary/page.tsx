@@ -242,13 +242,14 @@ export default function WorkoutSummaryPage() {
             if (typeof window !== 'undefined' && window.history.length > 1) router.back();
             else router.push('/dashboard');
           }}
-          className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+          className="glass flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
           aria-label="Back"
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-bold truncate">{title} — Summary</h1>
+          <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Summary</p>
+          <h1 className="line-clamp-2 text-2xl font-extrabold leading-tight tracking-tight">{title}</h1>
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {date}
             {formatDuration(s.workout.durationMin) && ` · ${formatDuration(s.workout.durationMin)}`}

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { setCountLabel } from '@/lib/units';
 import type { Workout } from '@fittrackr/shared';
 import { WORKOUT_TYPE_LABELS, WORKOUT_TYPE_COLORS, MUSCLE_GROUP_COLORS, muscleGroupLabel } from '@fittrackr/shared';
 import { Card } from '@/components/ui/Card';
@@ -21,7 +22,7 @@ export function WorkoutCard({ workout }: WorkoutCardProps) {
       .filter(Boolean),
   );
 
-  const setCount = (workout.sets ?? []).filter((s: any) => !s.isWarmup).length;
+  const setLabel = setCountLabel(workout.sets as any, !!workout.completedAt);
 
   // `block` on the Link is load-bearing. A bare `<Link>` renders an inline
   // `<a>`, and Tailwind's `space-y-*` spaces siblings with `margin-top`, which
@@ -45,10 +46,10 @@ export function WorkoutCard({ workout }: WorkoutCardProps) {
             </span>
           </div>
           <div className="flex items-center gap-3 mt-1">
-            {setCount > 0 && (
+            {setLabel && (
               <span className="inline-flex items-center gap-1 text-xs text-gray-500">
                 <Dumbbell className="h-3 w-3" />
-                {setCount} sets
+                {setLabel}
               </span>
             )}
             {formatDuration(workout.durationMin) && (

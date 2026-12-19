@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Play, Flame, Trophy, Sparkles, Moon, CalendarPlus, Dumbbell } from 'lucide-react';
+import { ChevronRight, Play, Flame, Trophy, Sparkles, Moon, CalendarPlus, Dumbbell, CheckCircle2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import { todayString, addDays } from '@/lib/utils';
 import { weeklyStreak, bestWeeklyStreak } from '@/lib/streak';
@@ -267,7 +267,7 @@ function UpNext({
   if (opts.isLoading) return <Skeleton className="h-64 rounded-[24px]" />;
 
   const shell = (eyebrow: string, children: React.ReactNode, chip?: { label: string; color: string }) => (
-    <section className="glass relative overflow-hidden rounded-[28px] p-5">
+    <section data-tutorial="up-next" className="glass relative overflow-hidden rounded-[28px] p-5">
       {/* A wash of accent behind the glass, so the hero reads as the hero. */}
       <div aria-hidden className="pointer-events-none absolute -left-16 -top-24 h-64 w-64 rounded-full bg-indigo-500/25 blur-3xl" />
       <div className="relative">
@@ -378,6 +378,33 @@ function UpNext({
             <Button size="lg" className="w-full"><Sparkles className="h-4 w-4" /> Next block</Button>
           </Link>
         </div>
+      </>,
+    );
+  }
+
+  // Already trained today: say so. Without this, finishing today's session
+  // turned the hero into "Rest day — Recover today", which reads as if the
+  // session never happened.
+  const today = todayString();
+  const doneToday = opts.finished.find((w) => String(w.logDate).slice(0, 10) === today);
+  if (doneToday) {
+    const later = schedule?.week?.days.filter((d) => d.dayOfWeek > schedule.todayDow) ?? [];
+    const next = later[0];
+    return shell(
+      'Done today',
+      <>
+        <h2 className="mb-1 flex items-center gap-2 text-2xl font-extrabold tracking-tight">
+          <CheckCircle2 className="h-6 w-6 text-done" aria-hidden />
+          {doneToday.name ?? WORKOUT_TYPE_LABELS[doneToday.workoutType]}
+        </h2>
+        <p className="mb-5 text-sm text-gray-500 dark:text-gray-400">
+          {next
+            ? `Nice work. Next: ${next.focus || WORKOUT_TYPE_LABELS[next.workoutType]} on ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][next.dayOfWeek - 1]}.`
+            : 'Nice work. Recover well.'}
+        </p>
+        <Link href={`/workouts/${doneToday.id}/summary`}>
+          <Button variant="glass" size="lg" className="w-full">See the summary</Button>
+        </Link>
       </>,
     );
   }

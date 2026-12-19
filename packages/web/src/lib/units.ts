@@ -31,3 +31,21 @@ export function roundToLoadable(kg: number, units: Units): number {
   }
   return Math.round(kg / 2.5) * 2.5;
 }
+
+/**
+ * How many sets a workout card shows. One rule everywhere (spec 7): working
+ * sets that were CHECKED. The calendar used to count every working set and
+ * the summary only checked ones, so the same session read "4 sets" on one
+ * screen and "1 set" on the next. A session not yet done shows its plan.
+ */
+export function setCountLabel(
+  sets: Array<{ isWarmup?: boolean; isCompleted?: boolean }> | undefined,
+  finished: boolean,
+): string | null {
+  const working = (sets ?? []).filter((s) => !s.isWarmup);
+  if (working.length === 0) return null;
+  const done = working.filter((s) => s.isCompleted).length;
+  if (finished || done === working.length) return `${done} ${done === 1 ? 'set' : 'sets'}`;
+  if (done === 0) return `${working.length} planned`;
+  return `${done} of ${working.length} sets`;
+}

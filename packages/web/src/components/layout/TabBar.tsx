@@ -44,6 +44,8 @@ export function TabBar() {
         key={item.href}
         href={item.href}
         aria-current={active ? 'page' : undefined}
+        data-tutorial={`tab-${item.label.toLowerCase()}`}
+        data-tutorial-ctx="mobile"
         className={cn(
           'flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 text-[11px] font-semibold transition-colors',
           active
@@ -88,6 +90,8 @@ export function TabBar() {
               type="button"
               onClick={open}
               aria-label="Start a workout"
+              data-tutorial="start"
+              data-tutorial-ctx="mobile"
               className={cn(
                 '-my-4 flex h-16 w-16 flex-col items-center justify-center rounded-full bg-gradient-to-b from-indigo-400 to-indigo-600 text-[11px] font-bold text-white accent-glow active:scale-95 transition-transform',
                 breathe && 'ft-breathe',
@@ -138,6 +142,8 @@ export function SideRail() {
           <button
             type="button"
             onClick={open}
+            data-tutorial="start"
+            data-tutorial-ctx="desktop"
             className={cn(
               'mb-3 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-indigo-400 to-indigo-600 px-4 py-3 text-sm font-bold text-white accent-glow',
               breathe && 'ft-breathe',
@@ -155,6 +161,8 @@ export function SideRail() {
               key={item.href}
               href={item.href}
               aria-current={active ? 'page' : undefined}
+              data-tutorial={`tab-${item.label.toLowerCase()}`}
+              data-tutorial-ctx="desktop"
               className={cn(
                 'flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold transition-colors',
                 active

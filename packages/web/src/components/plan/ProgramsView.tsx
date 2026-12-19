@@ -444,7 +444,7 @@ export default function ProgramsPage() {
                   >
                     {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                   </button>
-                  <button
+                  <button aria-label="Delete"
                     type="button"
                     onClick={() => { if (confirm('Delete this program?')) deleteMutation.mutate(p.id); }}
                     className="p-1.5 text-gray-400 hover:text-red-500 transition-colors"

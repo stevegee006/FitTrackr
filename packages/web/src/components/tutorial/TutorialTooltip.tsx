@@ -35,7 +35,7 @@ export function TutorialTooltip({
           <span
             key={i}
             className={`h-1.5 rounded-full transition-all ${
-              i === stepIndex ? 'w-4 bg-emerald-600' : 'w-1.5 bg-gray-300 dark:bg-gray-600'
+              i === stepIndex ? 'w-4 bg-indigo-500' : 'w-1.5 bg-gray-300 dark:bg-gray-600'
             }`}
           />
         ))}
@@ -63,7 +63,7 @@ export function TutorialTooltip({
           <button
             type="button"
             onClick={onNext}
-            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 transition-colors"
+            className="rounded-full bg-indigo-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-600 transition-colors"
           >
             {isLast ? 'Get Started' : 'Next'}
           </button>

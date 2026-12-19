@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, getApiUrl, getAccessToken } from '@/lib/api-client';
 import { useAuth } from '@/providers/AuthProvider';
@@ -84,7 +85,7 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-bold">Admin Dashboard</h1>
+      <PageHeader title="Admin" back="/profile" />
 
       {/* Tab toggle */}
       <div className="flex rounded-lg bg-gray-100 dark:bg-gray-800 p-1">
@@ -278,7 +279,7 @@ function UsersTab() {
         <Card className="space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold">Create User</h3>
-            <button
+            <button aria-label="Close"
               onClick={() => { setShowCreateForm(false); setCreateError(''); }}
               className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
             >
@@ -332,7 +333,7 @@ function UsersTab() {
             <h3 className="text-sm font-semibold text-amber-800 dark:text-amber-300">
               Temporary Password
             </h3>
-            <button
+            <button aria-label="Close"
               onClick={() => { setTempPassword(null); setTempPasswordEmail(null); }}
               className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
             >
@@ -349,7 +350,7 @@ function UsersTab() {
             <button
               onClick={copyTempPassword}
               className="p-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-              title="Copy to clipboard"
+              title="Copy to clipboard" aria-label="Copy to clipboard"
             >
               {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4 text-gray-500" />}
             </button>
@@ -395,7 +396,7 @@ function UsersTab() {
                     }}
                     disabled={resettingId === u.id}
                     className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-gray-400 hover:text-amber-500 active:text-amber-600 transition-colors rounded-lg hover:bg-amber-50 dark:hover:bg-amber-950"
-                    title="Reset password"
+                    title="Reset password" aria-label="Reset password"
                   >
                     {resettingId === u.id ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -729,11 +730,11 @@ function ExercisesTab() {
                     <button
                       onClick={() => setEditingId(item.id)}
                       className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-gray-400 hover:text-indigo-500 transition-colors rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-950"
-                      title="Edit exercise"
+                      title="Edit exercise" aria-label="Edit exercise"
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
-                    <button
+                    <button aria-label="Delete"
                       onClick={() => {
                         if (confirm(`Delete "${item.name}"? This cannot be undone.`)) {
                           deleteMutation.mutate(item.id);
@@ -934,7 +935,7 @@ function SsoTab() {
             <h3 className="text-sm font-semibold">
               {editingId ? 'Edit SSO Provider' : 'New SSO Provider'}
             </h3>
-            <button onClick={resetForm} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+            <button aria-label="Close" onClick={resetForm} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -1056,7 +1057,7 @@ function SsoTab() {
                   onChange={(e) => setFormCert(e.target.value)}
                   placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"
                   rows={4}
-                  className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm placeholder:text-gray-400 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100 dark:placeholder:text-gray-500 font-mono"
+                  className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100 dark:placeholder:text-gray-500 font-mono"
                 />
               </div>
             </>
@@ -1117,7 +1118,7 @@ function SsoTab() {
                 className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
                   p.enabled ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600'
                 }`}
-                title={p.enabled ? 'Disable' : 'Enable'}
+                title={p.enabled ? 'Disable' : 'Enable'} aria-label={p.enabled ? 'Disable' : 'Enable'}
               >
                 <span
                   className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform ${
@@ -1125,7 +1126,7 @@ function SsoTab() {
                   }`}
                 />
               </button>
-              <button
+              <button aria-label="Edit"
                 onClick={() => handleEdit(p.id)}
                 className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-gray-400 hover:text-blue-500 transition-colors rounded-lg hover:bg-blue-50 dark:hover:bg-blue-950"
               >

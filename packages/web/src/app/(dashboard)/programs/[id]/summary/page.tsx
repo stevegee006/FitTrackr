@@ -1,13 +1,14 @@
 'use client';
 
 import { useParams, useRouter } from 'next/navigation';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { apiFetch } from '@/lib/api-client';
 import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { Button } from '@/components/ui/Button';
-import { ChevronLeft, Trophy, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { Trophy, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { MUSCLE_GROUP_LABELS } from '@fittrackr/shared';
 import { formatDuration } from '@/lib/utils';
 
@@ -83,21 +84,11 @@ export default function ProgramSummaryPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <Link
-          href="/programs"
-          className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </Link>
-        <div className="min-w-0">
-          <h1 className="text-xl font-bold truncate">{s.program.name}</h1>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            {s.program.durationWeeks}-week program
-            {s.adherence.firstWorkout && ` · ${s.adherence.firstWorkout} → ${s.adherence.lastWorkout}`}
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title={s.program.name}
+        subtitle={`${s.program.durationWeeks}-week program${s.adherence.firstWorkout ? ` · ${s.adherence.firstWorkout} → ${s.adherence.lastWorkout}` : ''}`}
+        back="/plan"
+      />
 
       {noData ? (
         <Card className="py-8 text-center space-y-2">

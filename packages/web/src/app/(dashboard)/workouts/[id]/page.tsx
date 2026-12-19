@@ -1768,12 +1768,12 @@ export default function WorkoutDetailPage() {
               // Shared move buttons
               const MoveButtons = () => (
                 <div className="flex flex-col" onClick={e => e.stopPropagation()}>
-                  <button type="button" disabled={slotIdx === 0 || reorderMutation.isPending}
+                  <button aria-label="Move up" type="button" disabled={slotIdx === 0 || reorderMutation.isPending}
                     onClick={() => moveSlot(slotIdx, -1, slots)}
                     className="p-0.5 text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-400 disabled:opacity-0 transition-colors">
                     <ArrowUp className="h-3 w-3" />
                   </button>
-                  <button type="button" disabled={slotIdx === slots.length - 1 || reorderMutation.isPending}
+                  <button aria-label="Move down" type="button" disabled={slotIdx === slots.length - 1 || reorderMutation.isPending}
                     onClick={() => moveSlot(slotIdx, 1, slots)}
                     className="p-0.5 text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-400 disabled:opacity-0 transition-colors">
                     <ArrowDown className="h-3 w-3" />

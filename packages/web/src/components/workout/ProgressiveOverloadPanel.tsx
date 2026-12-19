@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { displayWeight as displayWeightUnits } from '@/lib/units';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { parseDateLocal } from '@/lib/utils';
@@ -141,9 +142,9 @@ export function ProgressiveOverloadPanel({
 
   function displayWeight(kg: number): string {
     if (units === 'IMPERIAL') {
-      return `${(kg * 2.20462).toFixed(1)} lbs`;
+      return `${displayWeightUnits(kg, 'IMPERIAL')} lbs`;
     }
-    return `${kg.toFixed(1)} kg`;
+    return `${displayWeightUnits(kg, 'METRIC')} kg`;
   }
 
   function formatSets(sets: HistorySet[]): string {

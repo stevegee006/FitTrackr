@@ -74,7 +74,7 @@ export default function RegisterPage() {
         <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
           New account registration is currently disabled. Contact your administrator for access.
         </p>
-        <Link href="/login" className="text-emerald-600 hover:underline text-sm font-medium">
+        <Link href="/login" className="text-indigo-600 dark:text-indigo-300 hover:underline text-sm font-medium">
           Go to Login
         </Link>
       </Card>
@@ -114,9 +114,9 @@ export default function RegisterPage() {
               placeholder="Min 8 characters"
               required
               minLength={8}
-              className="block w-full rounded-lg border border-gray-300 px-3 py-2 pr-10 text-sm shadow-sm placeholder:text-gray-400 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100 dark:placeholder:text-gray-500"
+              className="block w-full rounded-lg border border-gray-300 px-3 py-2 pr-10 text-sm shadow-sm placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100 dark:placeholder:text-gray-500"
             />
-            <button
+            <button aria-label={showPassword ? 'Hide password' : 'Show password'}
               type="button"
               onClick={() => setShowPassword(!showPassword)}
               className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
@@ -139,10 +139,10 @@ export default function RegisterPage() {
               className={`block w-full rounded-lg border px-3 py-2 pr-10 text-sm shadow-sm placeholder:text-gray-400 focus:outline-none focus:ring-1 dark:bg-gray-800 dark:text-gray-100 dark:placeholder:text-gray-500 ${
                 confirmPassword && confirmPassword !== password
                   ? 'border-red-500 focus:border-red-500 focus:ring-red-500 dark:border-red-500'
-                  : 'border-gray-300 focus:border-emerald-500 focus:ring-emerald-500 dark:border-gray-600'
+                  : 'border-gray-300 focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600'
               }`}
             />
-            <button
+            <button aria-label={showConfirm ? 'Hide password' : 'Show password'}
               type="button"
               onClick={() => setShowConfirm(!showConfirm)}
               className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
@@ -164,7 +164,7 @@ export default function RegisterPage() {
 
       <p className="mt-4 text-center text-sm text-gray-500 dark:text-gray-400">
         Already have an account?{' '}
-        <Link href="/login" className="text-emerald-600 hover:underline">
+        <Link href="/login" className="text-indigo-600 dark:text-indigo-300 hover:underline">
           Sign in
         </Link>
       </p>

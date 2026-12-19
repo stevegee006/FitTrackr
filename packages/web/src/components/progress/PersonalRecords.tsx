@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { displayWeight } from '@/lib/units';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
@@ -9,11 +10,6 @@ import { Spinner } from '@/components/ui/Spinner';
 import { Search, Trophy, X, ChevronRight } from 'lucide-react';
 
 // Conversion helpers
-const LB_PER_KG = 2.20462;
-
-function kgToLbs(kg: number): number {
-  return Math.round(kg * LB_PER_KG * 10) / 10;
-}
 
 // ─── Personal Records Tab ─────────────────────────────────────
 
@@ -60,7 +56,7 @@ export function PersonalRecordsTab({ isImperial }: { isImperial: boolean }) {
   const fmt = (r: PersonalRecordRow) =>
     r.recordType === 'MAX_REPS'
       ? `${Math.round(r.value)} reps`
-      : `${isImperial ? kgToLbs(r.value).toFixed(1) : r.value.toFixed(1)} ${unit}`;
+      : `${displayWeight(r.value, isImperial ? 'IMPERIAL' : 'METRIC')} ${unit}`;
 
   if (records.length === 0) {
     return (
@@ -103,7 +99,7 @@ export function PersonalRecordsTab({ isImperial }: { isImperial: boolean }) {
           onClick={() => recompute.mutate()}
           disabled={recompute.isPending}
           className="shrink-0 text-xs text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-40"
-          title="Rebuild records from your logged sets"
+          title="Rebuild records from your logged sets" aria-label="Rebuild records from your logged sets"
         >
           {recompute.isPending ? 'Recalculating…' : 'Recalculate'}
         </button>
