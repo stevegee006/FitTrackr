@@ -97,7 +97,7 @@ export function CoachReviewCard({
 
           {review.wins.length > 0 && (
             <div className="space-y-1">
-              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
                 <TrendingUp className="h-3.5 w-3.5" /> Going well
               </p>
               {review.wins.map((w, i) => (
@@ -108,7 +108,7 @@ export function CoachReviewCard({
 
           {review.concerns.length > 0 && (
             <div className="space-y-1">
-              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
                 <AlertTriangle className="h-3.5 w-3.5" /> Worth watching
               </p>
               {review.concerns.map((c, i) => (
@@ -119,7 +119,7 @@ export function CoachReviewCard({
 
           {review.suggestions.length > 0 && (
             <div className="space-y-2">
-              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">
                 <Lightbulb className="h-3.5 w-3.5" /> Suggestions
               </p>
               {review.suggestions.map((s, i) => (

@@ -126,3 +126,10 @@ export async function setTrainingGoalActive(
     data: { isActive },
   });
 }
+
+/** Delete one set of targets (the client holds it for the 6 s Undo first). */
+export async function deleteTrainingGoal(fastify: FastifyInstance, userId: string, goalId: string) {
+  const goal = await fastify.prisma.trainingGoal.findFirst({ where: { id: goalId, userId } });
+  if (!goal) throw new NotFoundError('Training goal');
+  await fastify.prisma.trainingGoal.delete({ where: { id: goalId } });
+}

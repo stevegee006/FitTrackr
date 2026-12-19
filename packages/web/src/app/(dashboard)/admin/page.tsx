@@ -1,5 +1,6 @@
 'use client';
 
+import { useFeedback } from '@/providers/FeedbackProvider';
 import { useState } from 'react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -153,6 +154,7 @@ function StatsTab() {
 }
 
 function UsersTab() {
+  const { confirm } = useFeedback();
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -320,7 +322,7 @@ function UsersTab() {
               </Button>
             </div>
           </form>
-          <p className="text-[11px] text-gray-500 dark:text-gray-400">
+          <p className="text-xs text-gray-500 dark:text-gray-400">
             The user will be required to change their password on first login.
           </p>
         </Card>
@@ -355,7 +357,7 @@ function UsersTab() {
               {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4 text-gray-500" />}
             </button>
           </div>
-          <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-2">
+          <p className="text-xs text-amber-700 dark:text-amber-400 mt-2">
             This password is shown only once. The user will be required to change it on next login.
           </p>
         </Card>
@@ -373,7 +375,7 @@ function UsersTab() {
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-medium truncate">{u.email}</p>
                   {u.isAdmin && (
-                    <span className="text-[10px] font-semibold uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300 px-1.5 py-0.5 rounded">
+                    <span className="text-xs font-semibold uppercase bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300 px-1.5 py-0.5 rounded">
                       Admin
                     </span>
                   )}
@@ -389,8 +391,8 @@ function UsersTab() {
               <div className="flex items-center shrink-0 ml-2">
                 {u.authProvider === 'LOCAL' && !u.isAdmin && (
                   <button
-                    onClick={() => {
-                      if (confirm(`Reset password for ${u.email}? A temporary password will be generated.`)) {
+                    onClick={async () => {
+                      if (await confirm({ title: `Reset password for ${u.email}?`, description: 'A temporary password will be generated.', confirmLabel: 'Reset password' })) {
                         resetMutation.mutate({ id: u.id, email: u.email });
                       }
                     }}
@@ -407,8 +409,8 @@ function UsersTab() {
                 )}
                 {!u.isAdmin && (
                   <button
-                    onClick={() => {
-                      if (confirm(`Delete user ${u.email}? This cannot be undone.`)) {
+                    onClick={async () => {
+                      if (await confirm({ title: `Delete ${u.email}?`, description: 'Their workouts, programs and measurements go with them. This cannot be undone.', confirmLabel: 'Delete user', destructive: true })) {
                         deleteMutation.mutate(u.id);
                       }
                     }}
@@ -564,7 +566,7 @@ function AiExerciseIngestCard() {
                   className="block w-full text-sm text-gray-500 dark:text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 dark:file:bg-indigo-950 dark:file:text-indigo-300 disabled:opacity-50"
                 />
               </label>
-              <p className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">
+              <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
                 PDF requires Anthropic AI provider. Images use any AI provider. CSV requires headers (name, category, primaryMuscle, equipment, etc.).
               </p>
             </div>
@@ -598,11 +600,11 @@ function AiExerciseIngestCard() {
                 <div className="flex gap-2">
                   <button
                     onClick={() => setSelected(new Set(parsedItems.map((_, i) => i)))}
-                    className="text-[11px] text-indigo-600 hover:underline"
+                    className="text-xs text-indigo-600 hover:underline"
                   >Select all</button>
                   <button
                     onClick={() => setSelected(new Set())}
-                    className="text-[11px] text-gray-500 hover:underline"
+                    className="text-xs text-gray-500 hover:underline"
                   >None</button>
                 </div>
               </div>
@@ -623,7 +625,7 @@ function AiExerciseIngestCard() {
                         onChange={(e) => updateItem(idx, { name: e.target.value })}
                         className="w-full text-sm font-medium bg-transparent border-b border-transparent hover:border-gray-300 focus:border-indigo-500 focus:outline-none"
                       />
-                      <div className="flex flex-wrap gap-2 text-[11px] text-gray-600 dark:text-gray-400">
+                      <div className="flex flex-wrap gap-2 text-xs text-gray-600 dark:text-gray-400">
                         <span>{muscleLabel(item.primaryMuscle)}</span>
                         <span>{equipmentLabel(item.equipment)}</span>
                         <span>{exerciseCategoryLabel(item.category)}</span>
@@ -651,6 +653,7 @@ function AiExerciseIngestCard() {
 }
 
 function ExercisesTab() {
+  const { confirm } = useFeedback();
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -718,10 +721,10 @@ function ExercisesTab() {
                         "GLUTES · machine · MANUAL". */}
                     <p className="text-xs text-gray-500 dark:text-gray-400">
                       {muscleLabel(item.primaryMuscle)} &middot; {equipmentLabel(item.equipment)} &middot;{' '}
-                      <span className="text-[10px] uppercase">{item.source}</span>
+                      <span className="text-xs uppercase">{item.source}</span>
                     </p>
                     {item.secondaryMuscles?.length > 0 && (
-                      <p className="text-[11px] text-gray-400 dark:text-gray-500 truncate">
+                      <p className="text-xs text-gray-400 dark:text-gray-500 truncate">
                         also {item.secondaryMuscles.map(muscleLabel).join(', ')}
                       </p>
                     )}
@@ -735,8 +738,8 @@ function ExercisesTab() {
                       <Pencil className="h-4 w-4" />
                     </button>
                     <button aria-label="Delete"
-                      onClick={() => {
-                        if (confirm(`Delete "${item.name}"? This cannot be undone.`)) {
+                      onClick={async () => {
+                        if (await confirm({ title: `Delete ${item.name}?`, description: 'This cannot be undone.', confirmLabel: 'Delete', destructive: true })) {
                           deleteMutation.mutate(item.id);
                         }
                       }}
@@ -765,6 +768,7 @@ function ExercisesTab() {
 }
 
 function SsoTab() {
+  const { confirm } = useFeedback();
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1003,7 +1007,7 @@ function SsoTab() {
                 placeholder="openid, profile, email"
               />
               <p className="-mt-2 text-xs text-gray-400 dark:text-gray-500">
-                Comma-separated. Defaults to <code className="text-[11px]">openid, profile, email</code> if left blank.
+                Comma-separated. Defaults to <code className="text-xs">openid, profile, email</code> if left blank.
               </p>
               <details className="text-sm">
                 <summary className="cursor-pointer text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300">
@@ -1095,11 +1099,11 @@ function SsoTab() {
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
                 <p className="text-sm font-medium truncate">{p.name}</p>
-                <span className="text-[10px] font-semibold uppercase bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300 px-1.5 py-0.5 rounded">
+                <span className="text-xs font-semibold uppercase bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300 px-1.5 py-0.5 rounded">
                   {p.type}
                 </span>
                 <span
-                  className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
+                  className={`text-xs font-semibold uppercase px-1.5 py-0.5 rounded ${
                     p.enabled
                       ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300'
                       : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-500'
@@ -1133,8 +1137,8 @@ function SsoTab() {
                 <Pencil className="h-4 w-4" />
               </button>
               <button
-                onClick={() => {
-                  if (confirm(`Delete SSO provider "${p.name}"? This cannot be undone.`)) {
+                onClick={async () => {
+                  if (await confirm({ title: `Delete SSO provider ${p.name}?`, description: 'People who sign in with it will need another way in. This cannot be undone.', confirmLabel: 'Delete', destructive: true })) {
                     deleteMutation.mutate(p.id);
                   }
                 }}

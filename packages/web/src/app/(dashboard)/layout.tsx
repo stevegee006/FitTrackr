@@ -4,6 +4,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { useRouter, usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { TabBar, ChromeState } from '@/components/layout/TabBar';
+import { EdgeSwipeBack } from '@/components/layout/EdgeSwipeBack';
 import { StartSheetProvider } from '@/components/start/StartSheet';
 import { FeedbackProvider } from '@/providers/FeedbackProvider';
 import { Spinner } from '@/components/ui/Spinner';
@@ -80,6 +81,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </main>
       <div aria-hidden className="ft-bottom-fade" />
       <ChromeState />
+      <EdgeSwipeBack />
       <TabBar />
       <SessionDock />
       <TutorialOverlay {...tutorial} />

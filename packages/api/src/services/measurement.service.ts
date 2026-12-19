@@ -1,6 +1,25 @@
 import type { FastifyInstance } from 'fastify';
 import { NotFoundError, ForbiddenError } from '../utils/errors.js';
 
+/**
+ * The profile's weight is the LATEST weigh-in, whatever order they were
+ * entered in. Copying whatever was just logged let back-filling an old entry
+ * overwrite today's weight, and deleting the latest left a weight on Me that
+ * no longer existed anywhere.
+ */
+async function syncProfileWeight(fastify: FastifyInstance, userId: string) {
+  const latest = await fastify.prisma.bodyMeasurement.findFirst({
+    where: { userId, weightKg: { not: null } },
+    orderBy: [{ measuredAt: 'desc' }, { createdAt: 'desc' }],
+    select: { weightKg: true },
+  });
+  if (!latest?.weightKg) return;
+  await fastify.prisma.userProfile.updateMany({
+    where: { userId },
+    data: { weightKg: latest.weightKg },
+  });
+}
+
 export async function createMeasurement(
   fastify: FastifyInstance,
   userId: string,
@@ -48,12 +67,7 @@ export async function createMeasurement(
   });
 
   // Auto-sync weight to user profile if provided
-  if (data.weightKg) {
-    await fastify.prisma.userProfile.updateMany({
-      where: { userId },
-      data: { weightKg: data.weightKg },
-    });
-  }
+  if (data.weightKg) await syncProfileWeight(fastify, userId);
 
   return entry;
 }
@@ -68,7 +82,7 @@ export async function getMeasurements(
   const [items, total] = await Promise.all([
     fastify.prisma.bodyMeasurement.findMany({
       where: { userId },
-      orderBy: { measuredAt: 'desc' },
+      orderBy: [{ measuredAt: 'desc' }, { createdAt: 'desc' }],
       skip,
       take: limit,
     }),
@@ -91,7 +105,7 @@ export async function getMeasurementRange(
         lte: new Date(to + 'T23:59:59Z'),
       },
     },
-    orderBy: { measuredAt: 'asc' },
+    orderBy: [{ measuredAt: 'asc' }, { createdAt: 'asc' }],
   });
 }
 
@@ -104,4 +118,5 @@ export async function deleteMeasurement(
   if (!entry) throw new NotFoundError('Measurement');
   if (entry.userId !== userId) throw new ForbiddenError('Not your measurement');
   await fastify.prisma.bodyMeasurement.delete({ where: { id } });
+  if (entry.weightKg != null) await syncProfileWeight(fastify, userId);
 }

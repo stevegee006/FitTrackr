@@ -174,7 +174,7 @@ export function SessionDock() {
             {clock(elapsed)}
           </span>
           {!session.running && (
-            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+            <span className="shrink-0 text-xs font-semibold uppercase tracking-wide text-gray-400">
               Paused
             </span>
           )}

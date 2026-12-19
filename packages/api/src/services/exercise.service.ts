@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { CreateExerciseInput, UpdateExerciseInput } from '@fittrackr/shared';
-import { NotFoundError, ForbiddenError } from '../utils/errors.js';
+import { NotFoundError, ForbiddenError, ConflictError } from '../utils/errors.js';
 
 export async function createExercise(
   fastify: FastifyInstance,
@@ -91,5 +91,18 @@ export async function deleteExercise(
   const exercise = await fastify.prisma.exercise.findUnique({ where: { id } });
   if (!exercise) throw new NotFoundError('Exercise');
   if (!isAdmin && exercise.createdByUserId !== userId) throw new ForbiddenError('Not your exercise');
-  await fastify.prisma.exercise.delete({ where: { id } });
+
+  // Sets do not cascade (deleting an exercise must never silently delete
+  // training history), so a used exercise used to fail here as a bare 500.
+  // Say why instead; merging it into another exercise is the way out.
+  const used = await fastify.prisma.workoutSet.count({ where: { exerciseId: id } });
+  if (used > 0) {
+    throw new ConflictError(
+      `${exercise.name} is used in ${used} logged ${used === 1 ? 'set' : 'sets'}, so it can't be deleted. Merge it into another exercise instead.`,
+    );
+  }
+  await fastify.prisma.$transaction([
+    fastify.prisma.personalRecord.deleteMany({ where: { exerciseId: id } }),
+    fastify.prisma.exercise.delete({ where: { id } }),
+  ]);
 }

@@ -26,6 +26,8 @@ import type { Workout, WorkoutSet, Exercise } from '@fittrackr/shared';
 import { useAuth } from '@/providers/AuthProvider';
 import { useFeedback } from '@/providers/FeedbackProvider';
 import { useDeleteWorkout } from '@/lib/use-delete-workout';
+import { SwipeRow } from '@/components/ui/SwipeRow';
+import { SwipeHint } from '@/components/workout/SwipeHint';
 import { parseDateLocal, formatDuration } from '@/lib/utils';
 import { ChevronLeft, ChevronDown, ChevronRight, Plus, Trash2, Timer, Sparkles, Check, Flame, Pause, Play, Flag, Link2, Unlink2, ArrowUp, ArrowDown,  BarChart3, StickyNote, Ruler, Repeat, MoreHorizontal, Clock, Type } from 'lucide-react';
 import Link from 'next/link';
@@ -420,12 +422,6 @@ export default function WorkoutDetailPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['workout', id] }),
   });
 
-  /**
-   * Delete, with Undo. The record is not deleted for six seconds: the page
-   * leaves for Today at once and the toast offers Undo, which simply cancels
-   * the request. If the app is closed inside the window, nothing is lost —
-   * the failure mode is a workout that survives, never one that vanishes.
-   */
   /** Delete with Undo, no confirm (B.3). Leaves for Today at once; the hook
    *  hides the workout from every list until the Undo window closes. */
   const handleDeleteWorkout = () => {
@@ -1220,9 +1216,18 @@ export default function WorkoutDetailPage() {
             the name wrapped to four lines, the pill wrapped mid-word to
             "8-12 / reps", and the set count disappeared behind the trash. The
             name now owns its own row and the controls wrap freely below it. */}
+        {/* Swipe left: Swap · Remove (Round 2, C). Both are also on the row —
+            Swap as a chip, Remove in the ••• sheet. */}
+        <SwipeRow
+          disabled={isFinished}
+          left={[
+            { label: 'Swap', icon: <Repeat className="h-4 w-4" />, tone: 'accent', onClick: () => { setSwitchError(null); setSwitchingExerciseId(exerciseId); } },
+            { label: 'Remove', icon: <Trash2 className="h-4 w-4" />, tone: 'destructive', onClick: () => removeExercise(exerciseId, exerciseName) },
+          ]}
+        >
         <div
           className={`px-3 py-2 border-b border-gray-100 dark:border-gray-800 ${collapseKey ? 'cursor-pointer' : ''}`}
-          style={{ borderLeftColor: (MUSCLE_GROUP_COLORS as any)[primaryMuscle], borderLeftWidth: 3 }}
+          style={{ borderLeftColor: (MUSCLE_GROUP_COLORS as any)[primaryMuscle], borderLeftWidth: 3, background: 'var(--surface)' }}
           onClick={collapseKey ? () => toggleCollapse(collapseKey, [exerciseId]) : undefined}
         >
           <div className="flex items-center gap-2">
@@ -1313,16 +1318,16 @@ export default function WorkoutDetailPage() {
               </button>
 
               {isCardio && (
-                <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-300">Cardio</span>
+                <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-600 dark:text-sky-300">Cardio</span>
               )}
               {tracksDistance && !isCardio && (
-                <span className="rounded-full bg-gray-500/15 px-2 py-0.5 text-[11px] font-semibold text-gray-600 dark:text-gray-300">+ distance</span>
+                <span className="rounded-full bg-gray-500/15 px-2 py-0.5 text-xs font-semibold text-gray-600 dark:text-gray-300">+ distance</span>
               )}
               {pref?.notes && (
                 <StickyNote className="h-3.5 w-3.5 text-warmup" aria-label="Has a note" />
               )}
 
-              <span className="ml-auto text-xs text-gray-500">{workingSets.length} sets</span>
+              <span className="ml-auto text-xs text-gray-500">{workingSets.length} {workingSets.length === 1 ? 'set' : 'sets'}</span>
               <button type="button"
                 onClick={e => { e.stopPropagation(); setExerciseMenuId(exerciseId); }}
                 aria-label={`More options for ${exerciseName}`}
@@ -1443,6 +1448,7 @@ export default function WorkoutDetailPage() {
             {switchError && <p className="mt-2 text-xs text-red-500">{switchError}</p>}
           </Sheet>
         </div>
+        </SwipeRow>
 
         {/* The note itself. Shown, not hidden behind the icon: a cue you have to
             go looking for is a cue you will not read mid-set. */}
@@ -1644,7 +1650,7 @@ export default function WorkoutDetailPage() {
                   ? 'Today'
                   : parseDateLocal(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
                 return allWorking.length > 0
-                  ? `${dateLabel} · ${doneCount} of ${allWorking.length} sets`
+                  ? `${dateLabel} · ${doneCount} of ${allWorking.length} ${allWorking.length === 1 ? 'set' : 'sets'}`
                   : dateLabel;
               })()}
             </p>
@@ -1762,6 +1768,7 @@ export default function WorkoutDetailPage() {
           </Card>
         ) : (
           <div className="space-y-3">
+            {!isFinished && <SwipeHint />}
             {slots.map((slot, slotIdx) => {
               // Shared move buttons
               const MoveButtons = () => (
@@ -1807,16 +1814,16 @@ export default function WorkoutDetailPage() {
                       : <ChevronDown className="h-3.5 w-3.5 shrink-0" style={{ color: color.border }} />
                     }
                     <Link2 className="h-3 w-3" style={{ color: color.border }} />
-                    <span className={`text-[11px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ${color.badge}`}>
+                    <span className={`text-xs font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ${color.badge}`}>
                       {label}
                     </span>
                     {groupCollapsed ? (
                       groupComplete
                         ? <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1 ml-auto mr-1"><Check className="h-3 w-3" />Done</span>
-                        : <span className="text-[11px] text-gray-500 dark:text-gray-400 ml-auto mr-1">{slot.exerciseIds.length} exercises</span>
+                        : <span className="text-xs text-gray-500 dark:text-gray-400 ml-auto mr-1">{slot.exerciseIds.length} {slot.exerciseIds.length === 1 ? 'exercise' : 'exercises'}</span>
                     ) : (
-                      <span className="text-[11px] text-gray-500 dark:text-gray-400 ml-auto mr-1">
-                        {slot.exerciseIds.length} exercises · alternate with no rest
+                      <span className="text-xs text-gray-500 dark:text-gray-400 ml-auto mr-1">
+                        {slot.exerciseIds.length} {slot.exerciseIds.length === 1 ? 'exercise' : 'exercises'} · alternate with no rest
                       </span>
                     )}
                     <MoveButtons />

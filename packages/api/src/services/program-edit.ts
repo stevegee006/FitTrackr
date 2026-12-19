@@ -41,6 +41,21 @@ export type ProgramEdit =
       weeks?: number[];
     }
   | { op: 'removeExercise'; name: string; weeks?: number[] }
+  | {
+      op: 'setDay';
+      dayOfWeek: number;
+      exercises: Array<{
+        name: string;
+        sets: number;
+        reps: string;
+        rpe?: number;
+        notes?: string;
+        primaryMuscle?: string;
+        equipment?: string;
+        category?: string;
+      }>;
+      weeks?: number[];
+    }
   | { op: 'setWeekNote'; weekNumber: number; note: string };
 
 export interface AppliedEdit {
@@ -90,6 +105,9 @@ export function applyProgramEdits(programData: any, edits: ProgramEdit[]): Progr
             for (const ex of day?.exercises ?? []) {
               if (normaliseName(ex?.name) !== from) continue;
               ex.name = edit.to.name;
+              // The old cue belongs to the old exercise ("pause at the
+              // chest" is nonsense on a pec deck) — Round 2, F.2.
+              delete ex.notes;
               // Only overwrite the classification fields the caller supplied.
               // A swap that named no muscle should not blank the old one and
               // drop the exercise out of the volume rings.
@@ -133,6 +151,22 @@ export function applyProgramEdits(programData: any, edits: ProgramEdit[]): Progr
             day.exercises = day.exercises.filter((ex: any) => normaliseName(ex?.name) !== name);
             matched += before - day.exercises.length;
           }
+        }
+        break;
+      }
+
+      case 'setDay': {
+        for (const week of next.weeks) {
+          if (!inScope(edit.weeks, Number(week?.weekNumber))) continue;
+          const day = (week?.days ?? []).find((d: any) => Number(d?.dayOfWeek) === Number(edit.dayOfWeek));
+          if (!day) continue;
+          day.exercises = edit.exercises.map((ex) => ({
+            ...ex,
+            sets: Math.max(1, Math.trunc(ex.sets)),
+            reps: String(ex.reps),
+            ...(ex.rpe !== undefined ? { rpe: Math.max(1, Math.min(10, ex.rpe)) } : {}),
+          }));
+          matched++;
         }
         break;
       }

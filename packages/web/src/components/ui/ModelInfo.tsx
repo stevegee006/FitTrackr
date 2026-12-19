@@ -12,7 +12,7 @@ export function ModelInfo({ model, note }: { model?: string | null; note?: strin
   const [open, setOpen] = useState(false);
   if (!model) return null;
   return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] text-gray-400 dark:text-gray-500">
+    <span className="inline-flex items-center gap-1.5 text-xs text-gray-400 dark:text-gray-500">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}

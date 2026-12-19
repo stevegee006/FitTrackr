@@ -1,17 +1,6 @@
-import OverviewView from '@/components/progress/OverviewView';
-import { MeasurementsTab } from '@/components/progress/Measurements';
-import { QuickWeightLog } from '@/components/progress/QuickWeightLog';
+import { BodyView } from '@/components/progress/BodyView';
 
-/**
- * Body: the trend and the log, together. Trends > Body used to say "No data"
- * with no way to add any — logging lived under Profile > Measurements.
- */
+/** Body: the weight hero, Log weight, and Measurements / Trends / History as sheets. */
 export default function ProgressBodyPage() {
-  return (
-    <div className="space-y-6">
-      <QuickWeightLog />
-      <OverviewView view="measurements" />
-      <MeasurementsTab />
-    </div>
-  );
+  return <BodyView />;
 }

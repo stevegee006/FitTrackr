@@ -33,7 +33,7 @@ interface Props {
 const selectCls =
   'w-full rounded-lg border border-gray-300 px-2 py-2 text-sm bg-white focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100';
 
-const fieldLabelCls = 'block text-[11px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-1';
+const fieldLabelCls = 'block text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-1';
 
 /**
  * Full editor for a library exercise — the admin panel previously offered only

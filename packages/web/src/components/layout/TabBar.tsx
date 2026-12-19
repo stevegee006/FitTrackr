@@ -47,7 +47,7 @@ export function TabBar() {
         aria-current={active ? 'page' : undefined}
         data-tutorial={`tab-${item.label.toLowerCase()}`}
         className={cn(
-          'flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 text-[11px] font-semibold transition-colors',
+          'flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 text-xs font-semibold transition-colors',
           active
             ? 'text-gray-900 dark:text-white'
             : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200',
@@ -72,7 +72,7 @@ export function TabBar() {
             <Link
               href={`/workouts/${session.workoutId}`}
               aria-label={`Resume ${session.name}`}
-              className="relative -my-4 flex h-16 w-16 flex-col items-center justify-center rounded-full bg-gradient-to-b from-indigo-400 to-indigo-600 text-[11px] font-bold text-white accent-glow active:scale-95 transition-transform"
+              className="relative -my-4 flex h-16 w-16 flex-col items-center justify-center rounded-full bg-gradient-to-b from-indigo-400 to-indigo-600 text-xs font-bold text-white accent-glow active:scale-95 transition-transform"
             >
               {/* The live ring: a slow sweep while the clock runs. */}
               {session.running && (
@@ -92,7 +92,7 @@ export function TabBar() {
               aria-label="Start a workout"
               data-tutorial="start"
                     className={cn(
-                '-my-4 flex h-16 w-16 flex-col items-center justify-center rounded-full bg-gradient-to-b from-indigo-400 to-indigo-600 text-[11px] font-bold text-white accent-glow active:scale-95 transition-transform',
+                '-my-4 flex h-16 w-16 flex-col items-center justify-center rounded-full bg-gradient-to-b from-indigo-400 to-indigo-600 text-xs font-bold text-white accent-glow active:scale-95 transition-transform',
                 breathe && 'ft-breathe',
               )}
             >

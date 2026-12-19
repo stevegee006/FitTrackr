@@ -1,9 +1,5 @@
-'use client';
-
-import { PersonalRecordsTab } from '@/components/progress/PersonalRecords';
-import { useUnits } from '@/lib/use-units';
+import { LiftsView } from '@/components/progress/LiftsView';
 
 export default function ProgressLiftsPage() {
-  const { isImperial } = useUnits();
-  return <PersonalRecordsTab isImperial={isImperial} />;
+  return <LiftsView />;
 }

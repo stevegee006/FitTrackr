@@ -6,13 +6,14 @@ import { ChevronRight, Play, Flame, Trophy, Sparkles, Moon, CalendarPlus, Dumbbe
 import { apiFetch } from '@/lib/api-client';
 import { todayString, addDays } from '@/lib/utils';
 import { weeklyStreak, bestWeeklyStreak } from '@/lib/streak';
+import { useCardioCounts, daysOfGoal } from '@/components/progress/data';
 import { programSchedule, estimateMinutes } from '@/lib/program-schedule';
 import { parseProgramTarget } from '@/lib/program-target';
 import { useAuth } from '@/providers/AuthProvider';
 import { useRestTimer } from '@/providers/RestTimerProvider';
 import { useStartOptions, useStartSheet } from '@/components/start/StartSheet';
 import { draftFromProgramDay } from '@/lib/workout-draft';
-import { WorkoutCard } from '@/components/workout/WorkoutCard';
+import { WorkoutRow } from '@/components/workout/WorkoutRow';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Spinner';
@@ -74,15 +75,21 @@ export default function TodayPage() {
   const { data: rangeData } = useQuery({
     queryKey: ['workouts-range', streakFrom, today],
     queryFn: () =>
-      apiFetch<{ data: { logDate: string; completedAt?: string | null }[] }>(
+      apiFetch<{ data: { logDate: string; completedAt?: string | null; kind?: Workout['kind'] }[] }>(
         `/workouts/range?from=${streakFrom}&to=${today}`,
       ),
   });
 
+  // ── What counts as a training day (Round 2, D.2): a strength session, plus
+  // cardio only when Me > Training says so. Imported walks used to make a
+  // week with two logged sets read "5 of 5 days". `kind` comes from the API. ──
+  const cardioCounts = useCardioCounts();
+  const counts = (w: { kind?: Workout['kind'] }) => w.kind === 'strength' || (cardioCounts && w.kind === 'cardio');
+
   // ── Streak. Profile's goal is THE goal (one home per thing). ──
   const weeklyGoal = profileData?.data?.weeklyFrequency ?? goalData?.data?.weeklyFrequency ?? 3;
   const doneDates = new Set(
-    (rangeData?.data ?? []).filter((d) => d.completedAt).map((d) => d.logDate.slice(0, 10)),
+    (rangeData?.data ?? []).filter(counts).map((d) => d.logDate.slice(0, 10)),
   );
   const streak = weeklyStreak(doneDates, today, weeklyGoal);
   const best = bestWeeklyStreak(doneDates, today, weeklyGoal);
@@ -95,11 +102,14 @@ export default function TodayPage() {
   const strip = DAY_LETTERS.map((letter, i) => {
     const date = addDays(weekStart, i);
     const onDay = weekWorkouts.filter((w) => String(w.logDate).slice(0, 10) === date);
+    const done = onDay.some(counts);
     return {
       letter,
       date,
-      done: onDay.some((w) => w.completedAt),
-      planned: planDays.has(i + 1) || onDay.some((w) => !w.completedAt),
+      done,
+      // Cardio on a day that doesn't count it: shown, but not as a done day.
+      cardio: !done && onDay.some((w) => w.kind === 'cardio'),
+      planned: planDays.has(i + 1) || onDay.some((w) => !w.completedAt && w.source !== 'HEALTHKIT'),
       isToday: date === today,
     };
   });
@@ -161,7 +171,7 @@ export default function TodayPage() {
               <div className="mb-3 flex items-baseline justify-between">
                 <h2 className="font-bold">This week</h2>
                 <span className="text-sm text-gray-500 dark:text-gray-400">
-                  {weekLoading ? '…' : `${daysDone} of ${weeklyGoal} days`}
+                  {weekLoading ? '…' : daysDone > weeklyGoal ? daysOfGoal(daysDone, weeklyGoal) : `${daysDone} of ${weeklyGoal} days`}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -169,7 +179,7 @@ export default function TodayPage() {
                   <div key={d.date} className="flex flex-col items-center gap-1.5">
                     <span className="text-xs font-medium text-gray-500 dark:text-gray-400">{d.letter}</span>
                     <span
-                      aria-label={`${d.date}: ${d.done ? 'trained' : d.planned ? 'planned' : 'rest'}`}
+                      aria-label={`${d.date}: ${d.done ? 'trained' : d.cardio ? 'cardio' : d.planned ? 'planned' : 'rest'}`}
                       className={cn(
                         'h-8 w-8 rounded-full transition-colors',
                         d.done
@@ -178,7 +188,9 @@ export default function TodayPage() {
                             ? 'border-2 border-indigo-300 bg-indigo-500/80 shadow-[0_0_16px_var(--accent-glow)]'
                             : d.planned
                               ? 'border-2 border-indigo-400/50 bg-transparent'
-                              : 'bg-gray-200 dark:bg-white/[0.07]',
+                              : d.cardio
+                                ? 'border-2 border-dashed border-gray-400/70 bg-gray-200 dark:border-white/30 dark:bg-white/[0.07]'
+                                : 'bg-gray-200 dark:bg-white/[0.07]',
                       )}
                     />
                   </div>
@@ -241,7 +253,7 @@ export default function TodayPage() {
               </div>
               <div className="space-y-2">
                 {recent.slice(0, 3).map((w) => (
-                  <WorkoutCard key={w.id} workout={w} />
+                  <WorkoutRow key={w.id} workout={w} showDate />
                 ))}
               </div>
             </section>
@@ -309,7 +321,7 @@ function UpNext({
       'Up next · Today',
       <>
         <h2 className="mb-1 text-2xl font-extrabold tracking-tight">{w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}</h2>
-        <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">{names.length} exercises</p>
+        <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">{names.length} {names.length === 1 ? 'exercise' : 'exercises'}</p>
         <ul className="mb-5 space-y-2 text-[15px]">
           {names.slice(0, 3).map((n, i) => <li key={i}>{n}</li>)}
           {names.length > 3 && <li className="text-sm text-gray-500 dark:text-gray-400">+ {names.length - 3} more</li>}
@@ -332,7 +344,7 @@ function UpNext({
         <h2 className="mb-1 text-2xl font-extrabold tracking-tight">{planToday.focus || WORKOUT_TYPE_LABELS[planToday.workoutType]}</h2>
         <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
           Week {schedule.currentWeek}
-          {schedule.week?.isDeload ? ' (deload)' : ''} · {planToday.exercises.length} exercises · ~{estimateMinutes(planToday)} min
+          {schedule.week?.isDeload ? ' (deload)' : ''} · {planToday.exercises.length} {planToday.exercises.length === 1 ? 'exercise' : 'exercises'} · ~{estimateMinutes(planToday)} min
         </p>
         <ul className="mb-5 space-y-2.5">
           {planToday.exercises.slice(0, 3).map((e, i) => (

@@ -4,6 +4,7 @@ import { NotFoundError, ForbiddenError, AppError } from '../utils/errors.js';
 import { buildWorkoutCsv, type ExportUnits } from './workout-export.js';
 import { checkAndUpdatePersonalRecords, getPRsForWorkout, recomputePersonalRecords } from './personal-record.service.js';
 import { tally, diffTally, performedSets } from './workout-summary.js';
+import { sessionKind, dedupeImported, isSameImportedSession } from './session-kind.js';
 
 /**
  * Ownership guard for the handful of routes that write sets with a raw
@@ -59,10 +60,10 @@ export async function getWorkouts(
     if (to) where.logDate.lte = new Date(to + 'T23:59:59Z');
   }
 
-  const [items, total] = await Promise.all([
+  const [rows, total] = await Promise.all([
     fastify.prisma.workout.findMany({
       where,
-      orderBy: { logDate: 'desc' },
+      orderBy: [{ logDate: 'desc' }, { createdAt: 'asc' }],
       skip,
       take: limit,
       include: {
@@ -75,6 +76,11 @@ export async function getWorkouts(
     }),
     fastify.prisma.workout.count({ where }),
   ]);
+
+  // Each row says how it counts (strength / cardio / neither), so the client
+  // never sums raw rows again — see session-kind.ts. Imported duplicates
+  // already in the database are dropped rather than shown twice.
+  const items = dedupeImported(rows).map((w) => ({ ...w, kind: sessionKind(w) }));
 
   return { data: items, meta: { page, totalPages: Math.ceil(total / limit) || 1, total } };
 }
@@ -376,12 +382,35 @@ export async function importHealthWorkouts(
 ) {
   let created = 0;
   let updated = 0;
+  let duplicates = 0;
 
   for (const w of data.workouts) {
     const existing = await fastify.prisma.workout.findFirst({
       where: { userId, externalId: w.externalId },
       select: { id: true },
     });
+
+    // The same session under a DIFFERENT HealthKit UUID — the watch and the
+    // phone both saved one walk, or a second app re-exported it. The UUID
+    // upsert cannot see that, so match on type, day, name, duration and end
+    // time (two minutes either side) before creating another row (D.2).
+    if (!existing) {
+      const sameDay = await fastify.prisma.workout.findMany({
+        where: { userId, source: 'HEALTHKIT', logDate: new Date(w.logDate + 'T00:00:00Z') },
+        select: { workoutType: true, name: true, logDate: true, durationMin: true, completedAt: true },
+      });
+      const incoming = {
+        workoutType: w.workoutType,
+        name: w.name,
+        logDate: w.logDate,
+        durationMin: w.durationMin ?? null,
+        completedAt: w.completedAt ?? null,
+      };
+      if (sameDay.some((d) => isSameImportedSession(d, incoming))) {
+        duplicates++;
+        continue;
+      }
+    }
 
     const measurements = {
       durationMin: w.durationMin ?? null,
@@ -413,7 +442,7 @@ export async function importHealthWorkouts(
     }
   }
 
-  return { created, updated, received: data.workouts.length };
+  return { created, updated, duplicates, received: data.workouts.length };
 }
 
 /**
@@ -704,7 +733,7 @@ export async function getWorkoutRange(
   from: string,
   to: string,
 ) {
-  return fastify.prisma.workout.findMany({
+  const rows = await fastify.prisma.workout.findMany({
     where: {
       userId,
       logDate: {
@@ -712,11 +741,16 @@ export async function getWorkoutRange(
         lte: new Date(to + 'T23:59:59Z'),
       },
     },
-    orderBy: { logDate: 'asc' },
+    orderBy: [{ logDate: 'asc' }, { createdAt: 'asc' }],
     include: {
       _count: { select: { sets: true } },
+      // Only what sessionKind needs to apply the performed-set rule.
+      sets: { where: { isWarmup: false }, select: { isCompleted: true, reps: true, weightKg: true } },
     },
   });
+  // `kind` lets the streak and the week strip count strength and cardio
+  // separately (D.2); the sets were only fetched to decide it.
+  return dedupeImported(rows).map(({ sets, ...w }) => ({ ...w, kind: sessionKind({ ...w, sets }) }));
 }
 
 /**

@@ -3,6 +3,7 @@ import {
   classifyLift, evaluateAwards, streakHistory,
   type LiftKey, type AwardResult, type StreakHistory,
 } from './awards-rules.js';
+import { dedupeImported, trainingDates, cardioCountsFor } from './session-kind.js';
 
 export interface AwardsResponse {
   awards: AwardResult[];
@@ -55,12 +56,21 @@ export async function getAwards(
     }))?.weeklyFrequency
     ?? 3;
 
-  const workouts = await fastify.prisma.workout.findMany({
-    where: { userId },
-    select: { logDate: true },
-    orderBy: { logDate: 'asc' },
-  });
-  const dates = workouts.map((w) => w.logDate.toISOString().slice(0, 10));
+  // Training days, counted the same way as Today's week strip and the recap:
+  // strength sessions, plus cardio only when the athlete opts in (D.2). Every
+  // row used to count — planned sessions and imported walks included.
+  const [workouts, cardioCounts] = await Promise.all([
+    fastify.prisma.workout.findMany({
+      where: { userId },
+      select: {
+        workoutType: true, source: true, name: true, logDate: true, durationMin: true, completedAt: true,
+        sets: { where: { isWarmup: false }, select: { isCompleted: true, reps: true, weightKg: true } },
+      },
+      orderBy: { logDate: 'asc' },
+    }),
+    cardioCountsFor(fastify, userId),
+  ]);
+  const dates = [...trainingDates(dedupeImported(workouts), cardioCounts)];
 
   return {
     awards: evaluateAwards(bestByLift, bodyweightKg),

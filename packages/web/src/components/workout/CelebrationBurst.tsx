@@ -2,8 +2,6 @@
 
 import { useEffect, useState } from 'react';
 
-const EMOJIS = ['🎉', '🎊', '🏆', '💪', '🔥', '⭐', '🙌', '👏', '✨', '🥳'];
-
 /**
  * One-shot handoff from Finish to the summary page. sessionStorage rather than
  * a query param so the celebration fires only on the redirect that follows
@@ -27,17 +25,16 @@ export function consumeCelebrate(workoutId: string): boolean {
   }
 }
 
-const COUNT = 30;
+const COUNT = 18;
 /** Longest possible life of a particle (delay + duration), used to unmount. */
-const MAX_LIFE_MS = 4200;
+const MAX_LIFE_MS = 1700;
+const COLORS = ['#818cf8', '#a78bfa', '#34d399', '#fbbf24', '#f472b6', '#60a5fa'];
 
 interface Particle {
   id: number;
-  emoji: string;
-  left: number;
-  dx: number;
-  rise: number;
-  rot: number;
+  color: string;
+  angle: number;
+  dist: number;
   duration: number;
   delay: number;
   size: number;
@@ -46,31 +43,32 @@ interface Particle {
 function makeParticles(): Particle[] {
   return Array.from({ length: COUNT }, (_, id) => ({
     id,
-    emoji: EMOJIS[Math.floor(Math.random() * EMOJIS.length)],
-    // Spread launch points across the width, nudged so they don't line up.
-    left: (id / COUNT) * 100 + (Math.random() * 8 - 4),
-    dx: Math.random() * 160 - 80,
-    // Most reach the upper half; a few overshoot for variety.
-    rise: 55 + Math.random() * 45,
-    rot: Math.random() * 720 - 360,
-    duration: 2200 + Math.random() * 1200,
-    delay: Math.random() * 600,
-    size: 20 + Math.random() * 18,
+    color: COLORS[id % COLORS.length],
+    angle: (id / COUNT) * 360 + Math.random() * 14,
+    dist: 70 + Math.random() * 70,
+    duration: 900 + Math.random() * 500,
+    delay: Math.random() * 180,
+    size: 5 + Math.random() * 4,
   }));
 }
 
 /**
- * One-shot emoji burst: launches from below the viewport, peaks, then falls
- * back out the bottom. Unmounts itself once the last particle is done, so
- * nothing keeps compositing afterwards.
+ * A short, subtle burst on finishing (Round 2, E). It was thirty emoji
+ * flying OVER the numbers for four seconds; now it is a ring of small dots,
+ * about a second and a half, BEHIND the content (z-index below the page),
+ * from near the top where the title is. Under reduced motion: nothing at all.
  *
- * Particles are generated in an effect rather than during render — Math.random
- * at render time would differ between the server pass and hydration.
+ * Particles are generated in an effect — Math.random during render would
+ * differ between the server pass and hydration.
  */
 export function CelebrationBurst({ onDone }: { onDone?: () => void }) {
   const [particles, setParticles] = useState<Particle[]>([]);
 
   useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      onDone?.();
+      return;
+    }
     setParticles(makeParticles());
     const t = setTimeout(() => {
       setParticles([]);
@@ -83,30 +81,22 @@ export function CelebrationBurst({ onDone }: { onDone?: () => void }) {
   if (particles.length === 0) return null;
 
   return (
-    // pointer-events-none is essential: this covers the whole screen and would
-    // otherwise swallow every tap on the summary underneath.
-    <div
-      aria-hidden
-      className="pointer-events-none fixed inset-0 z-[150] overflow-hidden"
-    >
+    <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 h-[40vh] overflow-hidden" style={{ zIndex: -1 }}>
       {particles.map((p) => (
         <span
           key={p.id}
-          className="ft-celebrate-particle absolute select-none"
+          className="ft-burst-dot absolute rounded-full"
           style={{
-            left: `${p.left}%`,
-            bottom: '-3rem',
-            fontSize: `${p.size}px`,
-            lineHeight: 1,
-            animation: `ft-celebrate ${p.duration}ms cubic-bezier(0.22, 0.9, 0.3, 1) ${p.delay}ms both`,
-            // Consumed by the keyframes in globals.css.
-            ['--ft-dx' as string]: `${p.dx}px`,
-            ['--ft-rise' as string]: `${p.rise}vh`,
-            ['--ft-rot' as string]: `${p.rot}deg`,
+            left: '50%',
+            top: '22%',
+            width: p.size,
+            height: p.size,
+            background: p.color,
+            animation: `ft-burst ${p.duration}ms cubic-bezier(0.2, 0.8, 0.3, 1) ${p.delay}ms both`,
+            ['--ft-bx' as string]: `${Math.cos((p.angle * Math.PI) / 180) * p.dist}px`,
+            ['--ft-by' as string]: `${Math.sin((p.angle * Math.PI) / 180) * p.dist}px`,
           }}
-        >
-          {p.emoji}
-        </span>
+        />
       ))}
     </div>
   );

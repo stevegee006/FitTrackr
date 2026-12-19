@@ -269,7 +269,7 @@ export function ExerciseSearchForm({
                   key={k}
                   type="button"
                   onClick={() => setCreateForm((f) => ({ ...f, category: k }))}
-                  className={`text-[11px] px-2.5 py-1 rounded-full border font-medium transition-colors ${
+                  className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-colors ${
                     createForm.category === k
                       ? 'bg-indigo-600 text-white border-indigo-600'
                       : 'text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-gray-400'

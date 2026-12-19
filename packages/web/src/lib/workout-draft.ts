@@ -4,7 +4,27 @@ import { inferExerciseDetails } from '@/lib/infer-exercise';
 import { parseProgramTarget } from '@/lib/program-target';
 import { WORKOUT_TYPE_LABELS } from '@fittrackr/shared';
 import type { Exercise, Program, Workout, WorkoutSet, WorkoutType } from '@fittrackr/shared';
-import type { ProgramDay } from '@/lib/program-schedule';
+import { programSchedule, type ProgramDay } from '@/lib/program-schedule';
+
+/**
+ * A workout started from a template, Repeat last or the calendar, on a day
+ * the current program has a session of the same type, IS that session — so
+ * link it. Program stats used to say starts "from the Workouts tab won't
+ * appear here", and with the Start sheet that was most of them (Round 2, F.2).
+ */
+async function programLink(draft: Draft): Promise<Pick<Draft, 'programId' | 'programWeek' | 'programDay'>> {
+  if (draft.programId) return { programId: draft.programId, programWeek: draft.programWeek, programDay: draft.programDay };
+  try {
+    const res = await apiFetch<{ data: Program | null }>('/programs/active');
+    const program = res.data;
+    if (!program) return {};
+    const sched = programSchedule(program, draft.logDate);
+    if (sched.status !== 'active' || !sched.today || sched.today.workoutType !== draft.workoutType) return {};
+    return { programId: program.id, programWeek: sched.currentWeek, programDay: sched.today.dayOfWeek };
+  } catch {
+    return {};
+  }
+}
 
 /**
  * A workout that does not exist yet (Round 2, F.1).
@@ -212,15 +232,14 @@ export async function createFromDraft(
   draft: Draft,
   opts: { units: Units; warmups?: boolean },
 ): Promise<string> {
+  const link = await programLink(draft);
   const res = await apiFetch<{ data: { id: string } }>('/workouts', {
     method: 'POST',
     body: JSON.stringify({
       logDate: draft.logDate,
       workoutType: draft.workoutType,
       name: draft.title,
-      programId: draft.programId,
-      programWeek: draft.programWeek,
-      programDay: draft.programDay,
+      ...link,
     }),
   });
   const workoutId = res.data.id;

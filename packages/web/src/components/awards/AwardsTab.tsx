@@ -106,11 +106,11 @@ export function AwardsTab({ isImperial }: { isImperial: boolean }) {
           ].map((t) => (
             <div key={t.label}>
               <p className="text-xl font-bold text-gray-900 dark:text-white">{t.value}</p>
-              <p className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.label}</p>
+              <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.label}</p>
             </div>
           ))}
         </div>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
+        <p className="text-xs text-gray-400 dark:text-gray-500">
           {streaks.best > 0 && streaks.bestStart && streaks.bestEnd ? (
             <>Best run: {fmtDate(streaks.bestStart)} → {fmtDate(streaks.bestEnd)} at {streaks.goal}×/week.</>
           ) : (
@@ -141,7 +141,7 @@ export function AwardsTab({ isImperial }: { isImperial: boolean }) {
         isImperial={isImperial}
       />
 
-      <p className="flex items-start gap-1.5 text-[11px] text-gray-400 dark:text-gray-500 pb-2">
+      <p className="flex items-start gap-1.5 text-xs text-gray-400 dark:text-gray-500 pb-2">
         <Info className="h-3.5 w-3.5 shrink-0 mt-px" />
         Medals come from your heaviest logged working set. If one looks wrong, use
         Recalculate on the PRs tab.
@@ -168,7 +168,7 @@ function AwardSection({
     <div className="space-y-2">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{title}</p>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">{subtitle}</p>
+        <p className="text-xs text-gray-400 dark:text-gray-500">{subtitle}</p>
       </div>
 
       {byLift.map(({ lift, items }) => (
@@ -182,7 +182,7 @@ function AwardSection({
               return (
                 <div key={a.id} className="flex flex-col items-center text-center">
                   <Medal tier={a.tier} label={a.short} earned={a.earned} size={56} title={a.label} />
-                  <p className="mt-1 text-[10px] leading-tight text-gray-500 dark:text-gray-400">
+                  <p className="mt-1 text-xs leading-tight text-gray-500 dark:text-gray-400">
                     {a.earned ? 'Earned' : a.targetKg != null ? `${w(a.targetKg)} ${unit}` : '—'}
                   </p>
                   {!a.earned && pct != null && (
@@ -190,7 +190,7 @@ function AwardSection({
                       <div className="mt-1 h-1 w-full rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
                         <div className="h-full rounded-full bg-indigo-500" style={{ width: `${pct}%` }} />
                       </div>
-                      <p className="mt-0.5 text-[9px] text-gray-400 dark:text-gray-500">
+                      <p className="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
                         {a.bestKg != null ? `${w(a.bestKg)}` : '0'} / {a.targetKg != null ? w(a.targetKg) : '?'}
                       </p>
                     </>

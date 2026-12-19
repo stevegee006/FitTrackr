@@ -1,5 +1,6 @@
 'use client';
 
+import { markSwipeHintSeen } from '@/components/workout/SwipeHint';
 import { useState, useEffect } from 'react';
 import { MathInput } from '@/components/ui/MathInput';
 import { PlateCalculator } from '@/components/workout/PlateCalculator';
@@ -55,7 +56,7 @@ const cardioInputCls =
  */
 export function SetRowHeader({ units, isCardio, tracksDistance }: { units: 'METRIC' | 'IMPERIAL'; isCardio?: boolean; tracksDistance?: boolean }) {
   const isImperial = units === 'IMPERIAL';
-  const cls = 'text-[10px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500 text-center shrink-0';
+  const cls = 'text-xs font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500 text-center shrink-0';
 
   return (
     <div
@@ -406,7 +407,7 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onRequestDe
     // shortcut, never the only way.
     <SwipeRow
       className="-mx-1.5 rounded-xl"
-      right={set.isCompleted ? undefined : { label: 'Done', icon: <Check className="h-4 w-4" />, tone: 'done', onClick: handleToggleComplete }}
+      right={set.isCompleted ? undefined : { label: 'Done', icon: <Check className="h-4 w-4" />, tone: 'done', onClick: () => { markSwipeHintSeen(); handleToggleComplete(); } }}
       left={[{ label: 'Delete', icon: <Trash2 className="h-4 w-4" />, tone: 'destructive', onClick: remove }]}
     >
     {/* A completed set takes a soft success tint rather than fading out — a
@@ -574,7 +575,7 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onRequestDe
       </div>
 
       {saveError && (
-        <p className="pl-8 pb-1 text-[11px] text-red-500">{saveError}</p>
+        <p className="pl-8 pb-1 text-xs text-red-500">{saveError}</p>
       )}
 
       {/* A sheet, not an inline panel that shoved the rows below it down. */}

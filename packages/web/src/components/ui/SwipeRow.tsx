@@ -56,7 +56,14 @@ export function SwipeRow({ children, right, left = [], className, disabled }: Pr
   const rowRef = useRef<HTMLDivElement>(null);
   const start = useRef<{ x: number; y: number; base: number } | null>(null);
   const claimed = useRef(false);
-  const [dx, setDx] = useState(0);
+  const [dx, setDxState] = useState(0);
+  // The commit decision reads the ref: pointerup can arrive before React has
+  // re-rendered with the last move's dx.
+  const dxRef = useRef(0);
+  const setDx = (v: number) => {
+    dxRef.current = v;
+    setDxState(v);
+  };
   const [dragging, setDragging] = useState(false);
   const openW = left.length * ACTION_W;
 
@@ -76,7 +83,7 @@ export function SwipeRow({ children, right, left = [], className, disabled }: Pr
     if (disabled || e.button !== 0) return;
     const active = document.activeElement;
     if (active && rowRef.current?.contains(active) && active.matches('input, textarea, select')) return;
-    start.current = { x: e.clientX, y: e.clientY, base: dx };
+    start.current = { x: e.clientX, y: e.clientY, base: dxRef.current };
     claimed.current = false;
   };
 
@@ -96,7 +103,7 @@ export function SwipeRow({ children, right, left = [], className, disabled }: Pr
       // A drag that began on a field focused it; a swipe is not typing.
       const active = document.activeElement as HTMLElement | null;
       if (active && rowRef.current?.contains(active)) active.blur();
-      (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+      try { (e.currentTarget as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
     }
     let next = s.base + mx;
     if (next > 0 && !right) next = 0;
@@ -113,6 +120,7 @@ export function SwipeRow({ children, right, left = [], className, disabled }: Pr
     if (!claimed.current) return;
     setDragging(false);
     const w = width();
+    const dx = dxRef.current;
     if (dx > Math.max(REVEAL, w * 0.3) && right) {
       buzz();
       right.onClick();
@@ -142,7 +150,7 @@ export function SwipeRow({ children, right, left = [], className, disabled }: Pr
   const leftArmed = left.length > 0 && dx < -w * 0.6;
 
   return (
-    <div ref={rowRef} className={cn('relative overflow-hidden', className)}>
+    <div ref={rowRef} data-swipe-row className={cn('relative overflow-hidden', className)}>
       {/* Behind the row: the right action on the left edge, left actions on the right. */}
       {right && dx > 0 && (
         <div

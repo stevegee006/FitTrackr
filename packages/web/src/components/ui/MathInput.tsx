@@ -141,7 +141,7 @@ export function MathInput({ label, value, onChange, onBlur: onBlurProp, placehol
           )}
         />
         {hasExpr && (
-          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-amber-500 font-medium pointer-events-none">
+          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-amber-500 font-medium pointer-events-none">
             = {evalMathExpr(raw)?.toFixed(1) ?? '?'}
           </span>
         )}

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createExerciseSchema, updateExerciseSchema } from '@fittrackr/shared';
 import * as exerciseService from '../../services/exercise.service.js';
 import { searchWger } from '../../services/wger.service.js';
+import { mergeExercise } from '../../services/exercise-merge.service.js';
 
 export default async function exerciseRoutes(fastify: FastifyInstance) {
   // GET /exercises — search + paginate
@@ -104,6 +105,18 @@ export default async function exerciseRoutes(fastify: FastifyInstance) {
       const { id } = req.params as any;
       await exerciseService.deleteExercise(fastify, req.user.sub, id, req.user.isAdmin);
       return reply.code(204).send();
+    },
+  });
+
+  // POST /exercises/:id/merge — fold this exercise into another for the
+  // signed-in user: their sets, notes, preference and PRs move to `intoId`.
+  fastify.post('/exercises/:id/merge', {
+    preHandler: [fastify.authenticate],
+    handler: async (req) => {
+      const { id } = req.params as any;
+      const { intoId } = z.object({ intoId: z.string().uuid() }).parse(req.body);
+      const data = await mergeExercise(fastify, req.user.sub, id, intoId);
+      return { data };
     },
   });
 }

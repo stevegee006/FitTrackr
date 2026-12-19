@@ -73,7 +73,7 @@ export function useDeleteWorkout() {
             toast({ message: 'Could not delete the workout.', tone: 'error' });
           } finally {
             pending.delete(w.id);
-            for (const k of [...LIST_KEYS, 'workout-volume', 'personal-records']) {
+            for (const k of [...LIST_KEYS, 'workout-volume', 'personal-records', 'weekly-recap', 'awards']) {
               void qc.invalidateQueries({ queryKey: [k] });
             }
           }

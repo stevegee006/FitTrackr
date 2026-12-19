@@ -40,4 +40,13 @@ export default async function trainingGoalRoutes(fastify: FastifyInstance) {
       return reply.code(201).send({ data });
     },
   });
+
+  fastify.delete('/training-goals/:id', {
+    preHandler: [fastify.authenticate],
+    handler: async (req, reply) => {
+      const { id } = req.params as { id: string };
+      await goalService.deleteTrainingGoal(fastify, req.user.sub, id);
+      return reply.code(204).send();
+    },
+  });
 }

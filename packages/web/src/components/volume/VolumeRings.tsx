@@ -80,7 +80,7 @@ function Ring({
       {/* "goal 4" rather than "5/4": the value is already the headline above,
           and a fraction repeating it reads as a mistake when you are over. */}
       {max != null && (
-        <p className="text-[10px] leading-none text-gray-400 dark:text-gray-500">goal {max}</p>
+        <p className="text-xs leading-none text-gray-400 dark:text-gray-500">goal {max}</p>
       )}
       <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</p>
     </div>
@@ -233,7 +233,7 @@ export function VolumeRings({
               </span>
             )}
             {next && (
-              <span className="text-[11px] text-gray-400 dark:text-gray-500">
+              <span className="text-xs text-gray-400 dark:text-gray-500">
                 {next.weeks - streak} more week{next.weeks - streak === 1 ? '' : 's'} → {next.emoji} {next.label}
               </span>
             )}

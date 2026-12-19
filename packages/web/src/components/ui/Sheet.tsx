@@ -158,6 +158,13 @@ export function Sheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // A new `initial` moves the sheet there — how a peek sheet expands itself
+  // to full ("More measurements") without a second sheet.
+  useEffect(() => {
+    if (initial) setDetent(initial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial]);
+
   const stepDetent = useCallback(
     (dir: 1 | -1) => {
       if (!detents || !detent) return false;
@@ -173,7 +180,7 @@ export function Sheet({
 
   const onPointerDown = (e: React.PointerEvent) => {
     dragStart.current = e.clientY;
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ }
   };
   const onPointerMove = (e: React.PointerEvent) => {
     if (dragStart.current == null) return;

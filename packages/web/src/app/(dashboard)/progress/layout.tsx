@@ -1,26 +1,10 @@
-import { PageHeader, SegmentedNav } from '@/components/layout/PageHeader';
+import { ProgressShell } from '@/components/progress/ProgressShell';
 
 /**
- * Progress: everything about how training is going, in one tab. Recap, PRs,
- * streaks and the coach already existed — scattered across Trends, Profile,
- * a small link on Today and an unlabelled icon on the program card.
+ * Progress: Summary · Lifts · Body (Round 2, D.1). Recap, Awards and Coach
+ * stay as routes for deep links (Today's "Recap ›") but open as sheets from
+ * Summary rather than being segments of their own.
  */
 export default function ProgressLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <>
-      <PageHeader title="Progress" />
-      <SegmentedNav
-        ariaLabel="Progress views"
-        items={[
-          { href: '/progress', label: 'Overview', exact: true },
-          { href: '/progress/recap', label: 'Recap' },
-          { href: '/progress/lifts', label: 'Lifts' },
-          { href: '/progress/body', label: 'Body' },
-          { href: '/progress/awards', label: 'Awards' },
-          { href: '/progress/coach', label: 'Coach' },
-        ]}
-      />
-      {children}
-    </>
-  );
+  return <ProgressShell>{children}</ProgressShell>;
 }

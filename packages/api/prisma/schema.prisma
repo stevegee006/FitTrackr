@@ -98,6 +98,10 @@ model UserSettings {
   timezone        String?    @db.VarChar(100)
   location        String?    @db.VarChar(255)
   exerciseApiKey  String?    @map("exercise_api_key") @db.Text
+  // Whether a cardio-only day (an imported walk, a run) counts toward the
+  // weekly training-day goal and the streak. Off by default: for a lifting
+  // goal, twelve walks are not five training days (Round 2, D.2).
+  cardioCountsAsTraining Boolean @default(false) @map("cardio_counts_as_training")
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
@@ -404,6 +408,8 @@ model Program {
   programData   Json     @map("program_data")
   aiModel       String   @map("ai_model") @db.VarChar(50)
   isActive      Boolean  @default(false) @map("is_active")
+  /// The day the athlete chose to start; week 1 is the Monday on or before it.
+  startDate     DateTime? @map("start_date") @db.Date
   createdAt     DateTime @default(now()) @map("created_at")
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
