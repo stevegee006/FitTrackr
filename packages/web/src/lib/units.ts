@@ -18,3 +18,16 @@ export function displayWeight(kg: number | null | undefined, units: Units): stri
 export function weightUnit(units: Units): string {
   return units === 'IMPERIAL' ? 'lb' : 'kg';
 }
+
+/**
+ * The nearest weight you can actually load, in kg: 5 lb steps in pounds (a
+ * pair of 2.5s), 2.5 kg in kilograms (a pair of 1.25s). The warm-up ladder
+ * used to take 40/60/75% to a quarter kilo and show 73.9, 110.8, 138.9 lb.
+ */
+export function roundToLoadable(kg: number, units: Units): number {
+  if (units === 'IMPERIAL') {
+    const lb = Math.round((kg * LB_PER_KG) / 5) * 5;
+    return Math.round((lb / LB_PER_KG) * 1000) / 1000;
+  }
+  return Math.round(kg / 2.5) * 2.5;
+}

@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { useUnits } from '@/lib/use-units';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Play, Sparkles, ScanLine, ChevronRight, RotateCcw } from 'lucide-react';
@@ -93,6 +94,7 @@ export function useStartOptions(enabled = true) {
 /** Start today's program day: build it and go straight into the running logger. */
 export function useStartPlanToday() {
   const { toast } = useFeedback();
+  const { units } = useUnits();
   return useMutation({
     mutationFn: async ({ program, weekNumber, day }: {
       program: Program;
@@ -110,6 +112,7 @@ export function useStartPlanToday() {
         programWeek: weekNumber,
         programDay: day.dayOfWeek,
         loadMultiplier: week?.loadMultiplier,
+        units,
       });
     },
     onSuccess: (id) => {

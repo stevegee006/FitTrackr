@@ -6,6 +6,7 @@ import { apiFetch } from '@/lib/api-client';
 import { useParams, useRouter } from 'next/navigation';
 import { Card } from '@/components/ui/Card';
 import { Sheet } from '@/components/ui/Sheet';
+import { roundToLoadable } from '@/lib/units';
 import { Spinner } from '@/components/ui/Spinner';
 import { SetRow, SetRowHeader } from '@/components/workout/SetRow';
 import type { RestContext } from '@/lib/rest';
@@ -23,43 +24,25 @@ import type { Workout, WorkoutSet, Exercise } from '@fittrackr/shared';
 import { useAuth } from '@/providers/AuthProvider';
 import { useFeedback } from '@/providers/FeedbackProvider';
 import { parseDateLocal, formatDuration } from '@/lib/utils';
-import { ChevronLeft, ChevronDown, ChevronRight, Plus, Trash2, Timer, Sparkles, Check, Flame, Pause, Play, Flag, Link2, Unlink2, ArrowUp, ArrowDown, Watch, Pencil, BarChart3, StickyNote, Ruler, Repeat, MoreHorizontal, Clock, Type } from 'lucide-react';
+import { ChevronLeft, ChevronDown, ChevronRight, Plus, Trash2, Timer, Sparkles, Check, Flame, Pause, Play, Flag, Link2, Unlink2, ArrowUp, ArrowDown,  BarChart3, StickyNote, Ruler, Repeat, MoreHorizontal, Clock, Type } from 'lucide-react';
 import Link from 'next/link';
 
 // ─── Delete confirmation modal ────────────────────────────────────────────────
 
 function DeleteConfirmModal({ onConfirm, onCancel, isPending }: { onConfirm: () => void; onCancel: () => void; isPending: boolean }) {
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 px-4">
-      <Card className="w-full max-w-sm space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-full bg-red-100 dark:bg-red-900/30 shrink-0">
-            <Trash2 className="h-5 w-5 text-red-600 dark:text-red-400" />
-          </div>
-          <div>
-            <p className="font-semibold text-gray-900 dark:text-white">Delete workout?</p>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">All sets will be permanently removed.</p>
-          </div>
-        </div>
-        <div className="flex gap-2.5">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="flex-1 py-2.5 rounded-xl border border-gray-300 dark:border-gray-600 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={isPending}
-            className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition-colors disabled:opacity-40"
-          >
-            {isPending ? 'Deleting…' : 'Delete'}
-          </button>
-        </div>
-      </Card>
-    </div>
+    <Sheet open onClose={onCancel} title="Delete this workout?" description="Every set in it is removed. This can’t be undone.">
+      <div className="flex flex-col gap-2 pb-2 pt-1">
+        <button type="button" onClick={onConfirm} disabled={isPending}
+          className="w-full rounded-2xl bg-rose-600 py-3.5 font-bold text-white disabled:opacity-40 dark:bg-rose-500">
+          {isPending ? 'Deleting…' : 'Delete workout'}
+        </button>
+        <button type="button" onClick={onCancel}
+          className="w-full rounded-2xl py-3.5 font-semibold text-gray-600 dark:text-gray-300">
+          Cancel
+        </button>
+      </div>
+    </Sheet>
   );
 }
 
@@ -116,40 +99,6 @@ function watchReminderEnabled(): boolean {
   }
 }
 
-function WatchReminderModal({ onConfirm, onDisable }: { onConfirm: () => void; onDisable: () => void }) {
-  return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 px-4">
-      <Card className="w-full max-w-sm space-y-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-full bg-amber-100 dark:bg-amber-900/30 shrink-0">
-            <Watch className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-          </div>
-          <div>
-            <p className="font-semibold text-gray-900 dark:text-white">Start your watch</p>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-              The workout clock starts when you tap OK.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onConfirm}
-          autoFocus
-          className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors"
-        >
-          OK
-        </button>
-        <button
-          type="button"
-          onClick={onDisable}
-          className="w-full text-xs text-gray-500 dark:text-gray-400 hover:underline"
-        >
-          Don&apos;t remind me again
-        </button>
-      </Card>
-    </div>
-  );
-}
 
 interface ExercisePref {
   repRangeMin: number | null;
@@ -188,7 +137,6 @@ export default function WorkoutDetailPage() {
   const [elapsed, setElapsed] = useState(0);
   const [clockRunning, setClockRunning] = useState(false);
   const [workoutStarted, setWorkoutStarted] = useState(false);
-  const [showWatchReminder, setShowWatchReminder] = useState(false);
   const [showDurationEdit, setShowDurationEdit] = useState(false);
   const [addExerciseError, setAddExerciseError] = useState<string | null>(null);
   const [switchingExerciseId, setSwitchingExerciseId] = useState<string | null>(null);
@@ -200,6 +148,11 @@ export default function WorkoutDetailPage() {
   const [confirmDeleteExerciseId, setConfirmDeleteExerciseId] = useState<string | null>(null);
   /** Which exercise's ••• sheet is open. */
   const [exerciseMenuId, setExerciseMenuId] = useState<string | null>(null);
+  const [showWorkoutMenu, setShowWorkoutMenu] = useState(false);
+  const [showRename, setShowRename] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  /** Unchecked working sets found at Finish; non-null opens the check sheet. */
+  const [finishCheck, setFinishCheck] = useState<string[] | null>(null);
   const startAnchorRef = useRef<number>(0);
   /**
    * Latch: the session is over, so the Live Activity must NOT be recreated.
@@ -304,6 +257,8 @@ export default function WorkoutDetailPage() {
   // Set by Finish Workout (migration 0009). Workouts logged before that read as
   // open, so an old session still offers Start/Finish — finishing one stamps it.
   const isFinished = workout?.completedAt != null;
+  /** Today's session gets Start; another day's is logged after the fact. */
+  const isTodaySession = workout != null && String(workout.logDate).split('T')[0] === new Date().toLocaleDateString('en-CA');
 
   const addSetMutation = useMutation({
     mutationFn: async (exerciseId: string) => {
@@ -458,7 +413,7 @@ export default function WorkoutDetailPage() {
       }
       let setNumber = existingSets.length + 1;
       for (const step of WARMUP_LADDER) {
-        const weightKg = workingWeightKg != null ? Math.round(workingWeightKg * step.pct * 4) / 4 : null;
+        const weightKg = workingWeightKg != null ? roundToLoadable(workingWeightKg * step.pct, units) : null;
         await apiFetch(`/workouts/${id}/sets`, {
           method: 'POST',
           body: JSON.stringify({ exerciseId, setNumber: setNumber++, reps: step.reps, weightKg, isWarmup: true }),
@@ -468,8 +423,32 @@ export default function WorkoutDetailPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['workout', id] }),
   });
 
+  /**
+   * Delete, with Undo. The record is not deleted for six seconds: the page
+   * leaves for Today at once and the toast offers Undo, which simply cancels
+   * the request. If the app is closed inside the window, nothing is lost —
+   * the failure mode is a workout that survives, never one that vanishes.
+   */
   const deleteMutation = useMutation({
-    mutationFn: () => apiFetch(`/workouts/${id}`, { method: 'DELETE' }),
+    mutationFn: async () => {
+      const name = workout?.name ?? (workout ? WORKOUT_TYPE_LABELS[workout.workoutType] : 'Workout');
+      let undone = false;
+      toast({
+        message: `${name} deleted`,
+        action: { label: 'Undo', onClick: () => { undone = true; } },
+        duration: 6000,
+      });
+      const qc = queryClient;
+      setTimeout(() => {
+        if (undone) return;
+        apiFetch(`/workouts/${id}`, { method: 'DELETE' })
+          .then(() => {
+            qc.invalidateQueries({ queryKey: ['workouts'] });
+            qc.invalidateQueries({ queryKey: ['workout-volume'] });
+          })
+          .catch(() => toast({ message: 'Could not delete the workout.', tone: 'error' }));
+      }, 6200);
+    },
     onSuccess: () => {
       sessionOverRef.current = true;
       clearTimerState();
@@ -478,9 +457,7 @@ export default function WorkoutDetailPage() {
       setSession(null);
       void endWorkoutActivity();
       void stopWatchWorkout();
-      queryClient.invalidateQueries({ queryKey: ['workouts'] });
-      queryClient.invalidateQueries({ queryKey: ['workout-volume'] });
-      router.replace('/workouts');
+      router.replace('/dashboard');
     },
   });
 
@@ -840,16 +817,48 @@ export default function WorkoutDetailPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workout?.id]);
 
-  const confirmWatchReminder = useCallback(() => {
-    setShowWatchReminder(false);
-    startClock();
-  }, [startClock]);
+  const renameMutation = useMutation({
+    mutationFn: (name: string) =>
+      apiFetch(`/workouts/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workout', id] });
+      queryClient.invalidateQueries({ queryKey: ['workouts'] });
+    },
+    onError: () => toast({ message: 'Could not rename the workout.', tone: 'error' }),
+  });
 
-  const disableWatchReminder = useCallback(() => {
-    try { localStorage.setItem(WATCH_REMINDER_KEY, 'off'); } catch { /* ignore */ }
-    setShowWatchReminder(false);
-    startClock();
-  }, [startClock]);
+  /**
+   * Finish, but never by silently dropping work. Unchecked sets used to vanish
+   * from the totals with no prompt — the summary admitted it afterwards. Now
+   * they get a choice first: mark done, discard, or keep logging.
+   */
+  const requestFinish = useCallback(() => {
+    const unchecked = (workout?.sets ?? [])
+      .filter((x) => !x.isWarmup && !x.isCompleted)
+      .map((x) => x.id);
+    if (unchecked.length > 0) setFinishCheck(unchecked);
+    else finishMutation.mutate();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workout?.sets]);
+
+  const resolveUnchecked = useCallback(async (how: 'done' | 'discard') => {
+    const ids = finishCheck ?? [];
+    setFinishCheck(null);
+    try {
+      await Promise.all(ids.map((setId) =>
+        how === 'done'
+          ? apiFetch(`/workouts/${id}/sets/${setId}`, { method: 'PATCH', body: JSON.stringify({ isCompleted: true }) })
+          : apiFetch(`/workouts/${id}/sets/${setId}`, { method: 'DELETE' }),
+      ));
+    } catch {
+      toast({ message: 'Some sets could not be updated. Check them and finish again.', tone: 'error' });
+      queryClient.invalidateQueries({ queryKey: ['workout', id] });
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: ['workout', id] });
+    finishMutation.mutate();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishCheck, id]);
 
   const pauseClock = useCallback(() => {
     setClockRunning(false);
@@ -997,6 +1006,9 @@ export default function WorkoutDetailPage() {
    * uneven group can't leave the timer permanently un-triggered.
    */
   function handleSetLogged(exerciseId: string, roundNumber: number) {
+    // No rest before the session starts: a set ticked on a workout that was
+    // never started is a correction to the log, not a set just lifted.
+    if (!workoutStarted || isFinished) return;
     // Names the Live Activity. For a superset this is the exercise whose set
     // fired the callback — the last one of the round — which is the one the
     // athlete just put down.
@@ -1387,6 +1399,10 @@ export default function WorkoutDetailPage() {
                 />
               )}
               {switchError && <p className="mt-2 text-xs text-red-500">{switchError}</p>}
+              <button type="button" onClick={() => setSwitchingExerciseId(null)}
+                className="mt-2 w-full rounded-xl py-2 text-sm font-semibold text-gray-600 hover:bg-black/5 dark:text-gray-300 dark:hover:bg-white/[0.06]">
+                Cancel
+              </button>
             </div>
           )}
         </div>
@@ -1484,6 +1500,7 @@ export default function WorkoutDetailPage() {
                       onSetLogged={() => handleSetLogged(set.exerciseId, roundNumber)}
                       isCardio={isCardio}
                       tracksDistance={tracksDistance}
+                      isBarbell={sets[0]?.exercise?.equipment === 'BARBELL'}
                     />
                   );
                 });
@@ -1527,6 +1544,11 @@ export default function WorkoutDetailPage() {
             {/* Link picker */}
             {isLinking && otherExerciseIds.length > 0 && (
               <div className="px-3 pb-3 space-y-1.5">
+                {/* What a superset DOES, said once where it is set up: the
+                    rest timer waits for the round, not each set. */}
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  Alternate sets between the two. Rest starts after each round, not each set.
+                </p>
                 <p className="text-[11px] font-medium text-gray-500">Pair with:</p>
                 <div className="flex flex-wrap gap-1.5">
                   {otherExerciseIds.map((tid) => {
@@ -1589,9 +1611,6 @@ export default function WorkoutDetailPage() {
       {/* The rest countdown is rendered by SessionDock in the layout, so that
           navigating away leaves it running. Opened via `openRestTimer`. */}
 
-      {/* Watch reminder — blocking; the clock does not start until acknowledged */}
-
-
       {/* Delete confirmation modal */}
       {showDeleteModal && (
         <DeleteConfirmModal
@@ -1602,94 +1621,111 @@ export default function WorkoutDetailPage() {
       )}
 
       <div className="space-y-4">
-        {/* Header */}
-        <div className="flex items-center gap-3">
-          <Link href="/workouts" className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
+        {/* Header: title, the clock as a glass pill, and one ••• menu.
+            It used to be five icons: a pencil that edited the DURATION (not
+            the name), a stopwatch that started a rest on a workout that had
+            not begun, a trash can one tap from losing the session, and the
+            summary. Rename, duration, rest and delete now live in •••. */}
+        <div className="flex items-start gap-2">
+          <button type="button" onClick={() => (window.history.length > 1 ? router.back() : router.push('/dashboard'))}
+            aria-label="Back"
+            className="glass -ml-1 mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full">
             <ChevronLeft className="h-5 w-5" />
-          </Link>
-          <div className="flex-1 min-w-0">
-            <h1 className="text-xl font-bold truncate">{workout.name ?? WORKOUT_TYPE_LABELS[workout.workoutType]}</h1>
-            <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {parseDateLocal(String(workout.logDate).split('T')[0]).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-              </p>
-              {/* A finished session shows its recorded time, not a live clock:
-                  a running pill on a completed workout is what made a finished
-                  workout look like one that had never been started. */}
-              {isFinished && (
-                <>
-                  <span className="text-xs text-gray-300 dark:text-gray-600">·</span>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300">
-                    <Check className="h-3 w-3" />
-                    Finished{formatDuration(workout.durationMin) ? ` · ${formatDuration(workout.durationMin)}` : ''}
-                  </span>
-                </>
-              )}
-
-              {!isFinished && workoutStarted && (
-                <>
-                  <span className="text-xs text-gray-300 dark:text-gray-600">·</span>
-                  {/* Always-visible pause/resume pill */}
-                  <button
-                    type="button"
-                    onClick={clockRunning ? pauseClock : resumeClock}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold transition-colors ${
-                      clockRunning
-                        ? 'bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200 dark:hover:bg-indigo-950/70'
-                        : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
-                    }`}
-                    title={clockRunning ? 'Pause clock' : 'Resume clock'}
-                  >
-                    {clockRunning
-                      ? <Pause className="h-3 w-3 fill-indigo-600 dark:fill-indigo-300" />
-                      : <Play className="h-3 w-3 fill-gray-600 dark:fill-gray-300" />}
-                    <span className="font-mono">{durationDisplay}</span>
-                  </button>
-                </>
-              )}
-            </div>
+          </button>
+          <div className="min-w-0 flex-1">
+            <h1 className="line-clamp-2 text-2xl font-extrabold leading-tight tracking-tight">
+              {workout.name ?? WORKOUT_TYPE_LABELS[workout.workoutType]}
+            </h1>
+            <p className="truncate text-sm text-gray-500 dark:text-gray-400">
+              {(() => {
+                const d = String(workout.logDate).split('T')[0];
+                const isToday = d === new Date().toLocaleDateString('en-CA');
+                const allWorking = (workout.sets ?? []).filter((x) => !x.isWarmup);
+                const doneCount = allWorking.filter((x) => x.isCompleted).length;
+                const dateLabel = isToday
+                  ? 'Today'
+                  : parseDateLocal(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+                return allWorking.length > 0
+                  ? `${dateLabel} · ${doneCount} of ${allWorking.length} sets`
+                  : dateLabel;
+              })()}
+            </p>
           </div>
-          {/* The summary used to be reachable ONLY by finishing — land on it
-              once and there was no way back. Hidden until the session IS
-              finished, though: a recap of a workout that has not happened is a
-              page of zeroes, and on a planned session it invites reading the
-              plan as a result. Reopening a finished workout keeps it, since
-              `completedAt` survives reopen by design. */}
-          {workout.completedAt && (
-            <Link href={`/workouts/${id}/summary`}
-              className="p-2 rounded-lg text-gray-500 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 transition-colors"
-              title="Workout summary" aria-label="Workout summary">
-              <BarChart3 className="h-4 w-4" />
-            </Link>
-          )}
-          {/* Always available: a workout logged earlier may need its duration
-              corrected even though this session never started the clock. */}
-          <button type="button" onClick={() => setShowDurationEdit(true)}
-            className="p-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-            title="Edit duration" aria-label="Edit workout duration">
-            <Pencil className="h-4 w-4" />
-          </button>
-          <button type="button" onClick={() => openRestTimer()}
-            className="p-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-            title="Rest timer">
-            <Timer className="h-4 w-4" />
-          </button>
-          {/* Trash can — always visible in header */}
-          <button type="button" onClick={() => setShowDeleteModal(true)}
-            className="p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors"
-            title="Delete workout">
-            <Trash2 className="h-4 w-4" />
+          {isFinished ? (
+            <span className="mt-1.5 inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-done">
+              <Check className="h-3.5 w-3.5" />
+              {formatDuration(workout.durationMin) ?? 'Done'}
+            </span>
+          ) : workoutStarted ? (
+            <button
+              type="button"
+              onClick={clockRunning ? pauseClock : resumeClock}
+              aria-label={clockRunning ? 'Pause the workout clock' : 'Resume the workout clock'}
+              className="glass mt-1 inline-flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2 text-sm font-bold tabular-nums"
+            >
+              {clockRunning
+                ? <span className="h-2 w-2 rounded-full bg-done" aria-hidden />
+                : <Pause className="h-3.5 w-3.5 text-warmup" aria-hidden />}
+              {durationDisplay}
+            </button>
+          ) : null}
+          <button type="button" onClick={() => setShowWorkoutMenu(true)}
+            aria-label="Workout options"
+            className="glass mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full">
+            <MoreHorizontal className="h-4 w-4" />
           </button>
         </div>
 
+        <Sheet open={showWorkoutMenu} onClose={() => setShowWorkoutMenu(false)} title="Workout">
+          <div className="space-y-1 pb-2">
+            <MenuRow icon={<Type className="h-4 w-4" />} label="Rename"
+              onClick={() => { setShowWorkoutMenu(false); setRenameDraft(workout.name ?? ''); setShowRename(true); }} />
+            <MenuRow icon={<Clock className="h-4 w-4" />} label="Edit duration"
+              onClick={() => { setShowWorkoutMenu(false); setShowDurationEdit(true); }} />
+            {/* A rest only makes sense once the session is running. */}
+            {workoutStarted && !isFinished && (
+              <MenuRow icon={<Timer className="h-4 w-4" />} label="Start a rest timer"
+                onClick={() => { setShowWorkoutMenu(false); openRestTimer(); }} />
+            )}
+            {workout.completedAt && (
+              <MenuRow icon={<BarChart3 className="h-4 w-4" />} label="Summary"
+                onClick={() => { setShowWorkoutMenu(false); router.push(`/workouts/${id}/summary`); }} />
+            )}
+            <MenuRow icon={<Trash2 className="h-4 w-4" />} label="Delete workout" destructive
+              onClick={() => { setShowWorkoutMenu(false); setShowDeleteModal(true); }} />
+          </div>
+        </Sheet>
 
-        {/* Start banner — never on a finished session, which is exactly what
-            it used to offer: "Start Workout" above a card of completed sets. */}
+        <Sheet open={showRename} onClose={() => setShowRename(false)} title="Rename workout">
+          <form
+            className="space-y-3 pb-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = renameDraft.trim();
+              setShowRename(false);
+              if (name && name !== workout.name) renameMutation.mutate(name);
+            }}
+          >
+            <input
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              maxLength={255}
+              aria-label="Workout name"
+              className="block w-full rounded-[14px] border border-gray-300 bg-white px-3 py-2.5 dark:border-white/10 dark:bg-gray-800"
+            />
+            <button type="submit" className="w-full rounded-2xl bg-gradient-to-b from-indigo-400 to-indigo-600 py-3 font-semibold text-white accent-glow">
+              Save
+            </button>
+          </form>
+        </Sheet>
+
+        {/* Before the start: one primary action. Start and Finish used to
+            sit on screen together before anything had happened. */}
         {!isFinished && !workoutStarted && (
           <button type="button" onClick={requestStart}
-            className="w-full flex items-center justify-center gap-2.5 py-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-semibold text-base transition-all shadow-lg shadow-indigo-500/25">
+            className="w-full flex items-center justify-center gap-2.5 py-4 rounded-2xl bg-gradient-to-b from-indigo-400 to-indigo-600 accent-glow active:scale-[0.98] text-white font-bold text-base transition-transform">
             <Play className="h-5 w-5 fill-white" />
-            Start Workout
+            Start workout
           </button>
         )}
 
@@ -1724,7 +1760,7 @@ export default function WorkoutDetailPage() {
         {slots.length === 0 ? (
           <Card className="py-8 text-center">
             <p className="font-semibold text-gray-700 dark:text-gray-200">No exercises yet</p>
-            <p className="text-sm text-gray-500 mt-1">Tap + to add your first exercise</p>
+            <p className="text-sm text-gray-500 mt-1">Add your first exercise below</p>
           </Card>
         ) : (
           <div className="space-y-3">
@@ -1863,6 +1899,27 @@ export default function WorkoutDetailPage() {
 
         {/* Bottom bar */}
         <div className="flex items-center justify-end gap-2 pt-2 pb-4">
+          <Sheet
+            open={finishCheck != null}
+            onClose={() => setFinishCheck(null)}
+            title={`${finishCheck?.length ?? 0} ${finishCheck?.length === 1 ? 'set is' : 'sets are'} not checked`}
+            description="Unchecked sets aren’t counted. What should happen to them?"
+          >
+            <div className="flex flex-col gap-2 pb-2 pt-1">
+              <button type="button" onClick={() => resolveUnchecked('done')}
+                className="w-full rounded-2xl bg-gradient-to-b from-indigo-400 to-indigo-600 py-3.5 font-bold text-white accent-glow">
+                Mark them done
+              </button>
+              <button type="button" onClick={() => resolveUnchecked('discard')}
+                className="glass w-full rounded-2xl py-3.5 font-semibold text-rose-600 dark:text-alert">
+                Discard them
+              </button>
+              <button type="button" onClick={() => setFinishCheck(null)}
+                className="w-full rounded-2xl py-3.5 font-semibold text-gray-600 dark:text-gray-300">
+                Keep logging
+              </button>
+            </div>
+          </Sheet>
           {isFinished ? (
             <Link href={`/workouts/${id}/summary`}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-sm font-semibold transition-all shadow-lg shadow-indigo-500/20">
@@ -1870,11 +1927,16 @@ export default function WorkoutDetailPage() {
               View Summary
             </Link>
           ) : (
-            <button type="button" onClick={() => finishMutation.mutate()} disabled={finishMutation.isPending}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-sm font-semibold transition-all disabled:opacity-40 shadow-lg shadow-indigo-500/20">
-              <Flag className="h-4 w-4" />
-              Finish Workout{workoutStarted ? ` · ${durationDisplay}` : ''}
-            </button>
+            // Hidden before Start on today's session — the Start button above
+            // is the one action. A session on another day was never "started"
+            // in this browser and is finished (marked done) directly.
+            (workoutStarted || !isTodaySession) && (
+              <button type="button" onClick={requestFinish} disabled={finishMutation.isPending}
+                className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-gradient-to-b from-indigo-400 to-indigo-600 accent-glow active:scale-[0.98] text-white font-bold transition-transform disabled:opacity-40">
+                <Flag className="h-4 w-4" />
+                {workoutStarted ? `Finish · ${durationDisplay}` : 'Mark as done'}
+              </button>
+            )
           )}
         </div>
       </div>

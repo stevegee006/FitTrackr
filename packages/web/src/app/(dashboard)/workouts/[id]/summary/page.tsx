@@ -214,7 +214,7 @@ export default function WorkoutSummaryPage() {
     return (
       <Card className="py-8 text-center space-y-3">
         <p className="font-semibold">Couldn&apos;t load the summary</p>
-        <Link href="/workouts" className="text-sm text-indigo-600 hover:underline">Back to workouts</Link>
+        <Link href="/dashboard" className="text-sm text-indigo-600 hover:underline">Back to Today</Link>
       </Card>
     );
   }
@@ -240,7 +240,7 @@ export default function WorkoutSummaryPage() {
           type="button"
           onClick={() => {
             if (typeof window !== 'undefined' && window.history.length > 1) router.back();
-            else router.push('/workouts');
+            else router.push('/dashboard');
           }}
           className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
           aria-label="Back"
@@ -453,7 +453,7 @@ export default function WorkoutSummaryPage() {
         onRefresh={() => { coachMode.current = 'refresh'; sessionReview.refetch(); }}
       />
 
-      <Button onClick={() => router.push('/workouts')} className="w-full">Done</Button>
+      <Button onClick={() => router.push('/dashboard')} className="w-full">Done</Button>
     </div>
   );
 }

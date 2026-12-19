@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useUnits } from '@/lib/use-units';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
@@ -191,8 +192,9 @@ export default function ProgramsPage() {
 
   // The plan-to-workout build lives in lib/start-workout so the Today screen
   // and the Start sheet run exactly the same code.
+  const { units } = useUnits();
   const startWorkoutMutation = useMutation({
-    mutationFn: (plan: PlanStart) => createFromPlan(plan),
+    mutationFn: (plan: PlanStart) => createFromPlan({ ...plan, units }),
     onSuccess: (id) => {
       window.location.href = startedWorkoutUrl(id);
     },

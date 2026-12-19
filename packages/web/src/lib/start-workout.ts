@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/api-client';
+import { roundToLoadable, type Units } from '@/lib/units';
 import { inferExerciseDetails } from '@/lib/infer-exercise';
 import { parseProgramTarget } from '@/lib/program-target';
 import { WORKOUT_TYPE_LABELS } from '@fittrackr/shared';
@@ -43,6 +44,8 @@ export interface PlanStart {
   programDay?: number;
   /** This week's load scaling, e.g. 0.875 on a deload. */
   loadMultiplier?: number;
+  /** Scaled loads round to what can be loaded in these units. */
+  units?: Units;
 }
 
 /**
@@ -54,7 +57,7 @@ export interface PlanStart {
  * scaled by the week's multiplier.
  */
 export async function createFromPlan(plan: PlanStart): Promise<string> {
-  const { workoutType, logDate, exercises, programId, programWeek, programDay, loadMultiplier } = plan;
+  const { workoutType, logDate, exercises, programId, programWeek, programDay, loadMultiplier, units } = plan;
   const res = await apiFetch<{ data: { id: string } }>('/workouts', {
     method: 'POST',
     body: JSON.stringify({
@@ -120,9 +123,10 @@ export async function createFromPlan(plan: PlanStart): Promise<string> {
 
       // A deload that cut sets but left the bar loaded the same is not a
       // deload. The template carries no weights, so the week's intent can only
-      // reach the load here. Nearest 0.25 kg: a plate-math number.
+      // reach the load here. Rounded to a load you can make — 5 lb or 2.5 kg
+      // steps — not a quarter kilo that reads 117.9 lb.
       if (weightKg != null && loadMultiplier != null && loadMultiplier !== 1) {
-        weightKg = Math.max(0, Math.round(weightKg * loadMultiplier * 4) / 4);
+        weightKg = Math.max(0, roundToLoadable(weightKg * loadMultiplier, units ?? 'METRIC'));
       }
 
       for (let i = 0; i < ex.sets; i++) {

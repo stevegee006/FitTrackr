@@ -241,6 +241,7 @@ export async function getSessionReview(
   }
 
   const { unit, conv } = await unitsFor(fastify, userId);
+  const ctx = await sessionContext(fastify, userId, workoutId, summary.exercises.map((e) => e.exerciseId));
 
   const exerciseLines = summary.exercises
     .map((e) => {
@@ -256,7 +257,29 @@ export async function getSessionReview(
             e.previous.topWeightKg != null ? `, top ${conv(e.previous.topWeightKg)}${unit}` : ''
           }`
         : ' — first time logged';
-      return `${e.name}: ${bits.join(', ')}${prev}`;
+
+      // The same context the in-session suggestion had (spec 3.8): the rep
+      // range, the last eight sessions, and what the athlete was told to do
+      // today. Without these the review contradicted the suggestion minutes
+      // after the athlete followed it.
+      const extra: string[] = [];
+      const range = ctx.ranges.get(e.exerciseId);
+      if (range) extra.push(`  target range: ${range} reps`);
+      const hist = ctx.history.get(e.exerciseId);
+      if (hist && hist.length) {
+        extra.push(`  last ${hist.length} sessions (newest first, top working set): ${hist
+          .map((h) => `${h.date} ${h.weightKg != null ? `${conv(h.weightKg)}${unit}` : 'bw'} x ${h.reps ?? '?'}`)
+          .join('; ')}`);
+      }
+      const acc = ctx.accepted[e.exerciseId];
+      if (acc) {
+        extra.push(`  ACCEPTED SUGGESTION TODAY (the athlete was told this before lifting): ${acc.strategy}${
+          acc.targetWeightKg != null ? `, ${conv(acc.targetWeightKg)}${unit}` : ''
+        }${acc.targetRepsRange ? ` for ${acc.targetRepsRange} reps` : ''}${
+          acc.targetSets != null ? `, ${acc.targetSets} sets` : ''
+        } — "${acc.suggestion}"`);
+      }
+      return `${e.name}: ${bits.join(', ')}${prev}${extra.length ? `\n${extra.join('\n')}` : ''}`;
     })
     .join('\n');
 
@@ -269,6 +292,10 @@ Totals: ${summary.totals.sets} working sets, ${summary.totals.totalReps} reps, $
 
 Per exercise, compared with the last session containing that exercise:
 ${exerciseLines || 'None recorded.'}
+
+Where an exercise has an ACCEPTED SUGGESTION, judge the session against THAT plan.
+Do not prescribe a different target for next time unless today's sets show the
+plan was wrong, and say so explicitly when you do.
 
 Personal records set: ${
     summary.personalRecords.length
@@ -284,4 +311,77 @@ Return the JSON review now.`;
     model: result.model,
     review: parseReview(result.parsed, 'Here is how the session looked.'),
   };
+}
+
+
+interface AcceptedSuggestion {
+  strategy: string;
+  suggestion: string;
+  targetWeightKg: number | null;
+  targetRepsRange: string | null;
+  targetSets?: number | null;
+}
+
+/**
+ * Per-exercise context for the session review: the rep range, the top
+ * working set of each of the last 8 earlier sessions, and any suggestion
+ * accepted in this workout.
+ */
+async function sessionContext(
+  fastify: FastifyInstance,
+  userId: string,
+  workoutId: string,
+  exerciseIds: string[],
+) {
+  const workout = await fastify.prisma.workout.findFirst({
+    where: { id: workoutId, userId },
+    select: { logDate: true, acceptedSuggestions: true },
+  });
+  const accepted = (workout?.acceptedSuggestions ?? {}) as unknown as Record<string, AcceptedSuggestion>;
+
+  const prefs = await fastify.prisma.exercisePreference.findMany({
+    where: { userId, exerciseId: { in: exerciseIds } },
+    select: { exerciseId: true, repRangeMin: true, repRangeMax: true },
+  });
+  const ranges = new Map<string, string>();
+  for (const p of prefs) {
+    if (p.repRangeMin != null && p.repRangeMax != null) ranges.set(p.exerciseId, `${p.repRangeMin}-${p.repRangeMax}`);
+  }
+
+  const history = new Map<string, { date: string; weightKg: number | null; reps: number | null }[]>();
+  if (workout && exerciseIds.length) {
+    const sets = await fastify.prisma.workoutSet.findMany({
+      where: {
+        exerciseId: { in: exerciseIds },
+        isWarmup: false,
+        isCompleted: true,
+        workout: { userId, id: { not: workoutId }, logDate: { lte: workout.logDate } },
+      },
+      select: { exerciseId: true, weightKg: true, reps: true, workoutId: true, workout: { select: { logDate: true } } },
+      orderBy: { workout: { logDate: 'desc' } },
+      take: exerciseIds.length * 8 * 8,
+    });
+    // Top set per (exercise, workout): heaviest, then most reps.
+    const top = new Map<string, { exerciseId: string; date: string; weightKg: number | null; reps: number | null }>();
+    for (const s of sets) {
+      const key = `${s.exerciseId}:${s.workoutId}`;
+      const cur = top.get(key);
+      const w = s.weightKg ?? -1;
+      if (!cur || w > (cur.weightKg ?? -1) || (w === (cur.weightKg ?? -1) && (s.reps ?? 0) > (cur.reps ?? 0))) {
+        top.set(key, {
+          exerciseId: s.exerciseId,
+          date: s.workout.logDate.toISOString().slice(0, 10),
+          weightKg: s.weightKg,
+          reps: s.reps,
+        });
+      }
+    }
+    for (const t of top.values()) {
+      const list = history.get(t.exerciseId) ?? [];
+      if (list.length < 8) list.push({ date: t.date, weightKg: t.weightKg, reps: t.reps });
+      history.set(t.exerciseId, list);
+    }
+  }
+
+  return { accepted, ranges, history };
 }

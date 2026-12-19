@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { SkipForward, Timer, Dumbbell } from 'lucide-react';
+import { Dumbbell } from 'lucide-react';
 import { RestTimerModal } from '@/components/workout/RestTimerModal';
 import { useRestTimer, useRestTick } from '@/providers/RestTimerProvider';
 
@@ -32,7 +32,7 @@ function clock(totalSeconds: number) {
  * there has to leave something to tap.
  */
 export function SessionDock() {
-  const { rest, expanded, session, expand, stop } = useRestTimer();
+  const { rest, expanded, session, expand, stop, adjust, total } = useRestTimer();
   const { remaining, done } = useRestTick();
   const pathname = usePathname();
   const [now, setNow] = useState(() => Date.now());
@@ -53,43 +53,60 @@ export function SessionDock() {
   if (rest) {
     const mins = Math.floor(remaining / 60);
     const secs = remaining % 60;
-    const label = mins > 0 ? `${mins}:${String(secs).padStart(2, '0')}` : `${secs}s`;
+    const label = `${mins}:${String(secs).padStart(2, '0')}`;
+    const progress = total > 0 ? Math.min(1, remaining / total) : 0;
+    const R = 17;
+    const C = 2 * Math.PI * R;
 
     return (
-      <div className="fixed inset-x-0 z-[150] px-4 pointer-events-none bottom-24">
-        <div className="mx-auto max-w-lg pointer-events-auto">
-          <div
-            className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 shadow-lg border backdrop-blur transition-colors ${
-              done
-                ? 'bg-emerald-600/95 border-emerald-500 text-white'
-                : 'bg-indigo-600/95 border-indigo-500 text-white'
-            }`}
+      <DockFrame>
+        <div className="glass-chrome flex items-center gap-3 rounded-[26px] py-2 pl-2 pr-2">
+          {/* Tap the countdown to expand the full ring. */}
+          <button
+            type="button"
+            onClick={expand}
+            aria-label="Expand rest timer"
+            className="flex min-w-0 flex-1 items-center gap-3 text-left"
           >
-            <button
-              type="button"
-              onClick={expand}
-              className="flex flex-1 items-center gap-3 min-w-0 text-left"
-            >
-              <Timer className="h-5 w-5 shrink-0" />
-              <span className="tabular-nums text-lg font-bold shrink-0" style={{ minWidth: '3.2rem' }}>
-                {done ? 'Done' : label}
+            <svg width="44" height="44" viewBox="0 0 44 44" className="shrink-0 -rotate-90" aria-hidden>
+              <circle cx="22" cy="22" r={R} fill="none" strokeWidth="4" className="stroke-gray-300 dark:stroke-white/10" />
+              <circle
+                cx="22" cy="22" r={R} fill="none" strokeWidth="4" strokeLinecap="round"
+                stroke={done ? 'var(--done)' : '#8c90f7'}
+                strokeDasharray={C}
+                strokeDashoffset={C * (1 - progress)}
+                style={{ transition: 'stroke-dashoffset 250ms linear' }}
+              />
+            </svg>
+            <span className="min-w-0">
+              <span className="block text-2xl font-extrabold leading-none tabular-nums">{done ? 'Go' : label}</span>
+              <span className="mt-1 block truncate text-xs text-gray-500 dark:text-gray-400">
+                {done ? 'Rest complete' : 'Rest'} · {rest.exerciseName}
+                {rest.totalSets > 0 && ` set ${rest.setNumber} of ${rest.totalSets}`}
               </span>
-              <span className="min-w-0 flex-1 truncate text-xs opacity-90">
-                {rest.exerciseName}
-                {rest.totalSets > 0 && ` · set ${rest.setNumber}/${rest.totalSets}`}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={stop}
-              className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1.5 text-xs font-semibold transition-colors"
-            >
-              <SkipForward className="h-3.5 w-3.5" />
-              Skip
-            </button>
-          </div>
+            </span>
+          </button>
+          {!done && (
+            <>
+              <button type="button" onClick={() => adjust(-10)} aria-label="Ten seconds less"
+                className="shrink-0 rounded-full bg-black/5 px-3 py-2 text-sm font-bold tabular-nums dark:bg-white/10">
+                −10
+              </button>
+              <button type="button" onClick={() => adjust(10)} aria-label="Ten seconds more"
+                className="shrink-0 rounded-full bg-black/5 px-3 py-2 text-sm font-bold tabular-nums dark:bg-white/10">
+                +10
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={stop}
+            className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold text-white ${done ? 'bg-emerald-500 dark:bg-emerald-400 dark:text-gray-950' : 'bg-indigo-500 accent-glow'}`}
+          >
+            {done ? 'Done' : 'Skip'}
+          </button>
         </div>
-      </div>
+      </DockFrame>
     );
   }
 
@@ -100,11 +117,10 @@ export function SessionDock() {
     : Math.max(0, session.pausedElapsed);
 
   return (
-    <div className="fixed inset-x-0 z-[150] px-4 pointer-events-none bottom-24">
-      <div className="mx-auto max-w-lg pointer-events-auto">
+    <DockFrame>
         <Link
           href={`/workouts/${session.workoutId}`}
-          className="flex items-center gap-3 rounded-2xl border border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 px-3 py-2.5 shadow-lg backdrop-blur active:scale-[0.99] transition-transform"
+          className="glass-chrome flex items-center gap-3 rounded-full px-4 py-2.5 active:scale-[0.99] transition-transform"
         >
           <span className="relative flex h-2 w-2 shrink-0">
             {session.running && (
@@ -123,7 +139,22 @@ export function SessionDock() {
             </span>
           )}
         </Link>
-      </div>
+    </DockFrame>
+  );
+}
+
+/**
+ * Where the dock sits: above the floating tab bar on a phone, at the bottom
+ * of the content column beside the rail on a desktop. The fixed element
+ * carries no backdrop-filter (#56) — the glass is on the child.
+ */
+function DockFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      className="pointer-events-none fixed inset-x-0 z-[150] px-3 bottom-[calc(env(safe-area-inset-bottom,0px)+88px)] lg:bottom-6 lg:pl-60"
+      style={{ transform: 'translateZ(0)' }}
+    >
+      <div className="pointer-events-auto mx-auto max-w-lg">{children}</div>
     </div>
   );
 }

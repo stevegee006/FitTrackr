@@ -221,7 +221,11 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
     setTotal(span);
     setRemaining(span);
     setExerciseId(eid ?? null);
-    setExpanded(true);
+    // Docked by default. A checked set used to open a centred modal over the
+    // sets, and it had to be collapsed every time to keep logging — the
+    // audit's "rest timer takes over". The bar shows the countdown, ±10 and
+    // Skip; tapping it expands the full ring for anyone who wants it.
+    setExpanded(false);
     setRest({
       exerciseName: context?.exerciseName ?? 'Rest',
       setNumber: context?.setNumber ?? 0,

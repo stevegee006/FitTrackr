@@ -316,6 +316,9 @@ model Workout {
    * presence in a workout is implied by its sets plus `exerciseOrder`.
    */
   exerciseNotes Json?       @map("exercise_notes")
+  /// Overload suggestions accepted during this session, by exercise id, so the
+  /// session coach can see what the athlete was told to do (migration 0015).
+  acceptedSuggestions Json? @map("accepted_suggestions")
   exerciseOrder String[]    @default([]) @map("exercise_order")
   // Set when the session was started from a program day, so adherence and the
   // program summary can be measured. SetNull: deleting a program keeps history.

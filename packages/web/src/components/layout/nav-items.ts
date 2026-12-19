@@ -19,7 +19,7 @@ export const navItems: NavItem[] = [
     href: '/plan',
     label: 'Plan',
     icon: CalendarDays,
-    match: ['/plan', '/programs', '/training-goals', '/exercises', '/import', '/workouts'],
+    match: ['/plan', '/programs', '/training-goals', '/exercises', '/import'],
   },
   {
     href: '/progress',
