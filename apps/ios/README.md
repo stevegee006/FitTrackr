@@ -661,6 +661,64 @@ a 20-set session would exhaust it, and there is no need.
 **Device only.** HealthKit workout sessions do not work usefully in the
 simulator, so this needs the iPhone provisioned and a paired Watch.
 
+## Liquid Glass on the native surfaces
+
+The web app's "Liquid Glass" redesign, carried onto the parts that are native
+Swift: an ink background (`#070A14`), paper text (`#EEF1FA`), ONE accent
+(`#6E73F5`) for primary buttons, the rest timer and active states, and green
+(`#4ADE9F`) only for completed sets — green is no longer a button colour.
+Warm-up amber (`#F5B451`) and alert pink (`#F47A9B`) keep their meanings.
+Colours, materials and shapes only; no behaviour changed.
+
+| File | What changed |
+|---|---|
+| `watch/WatchWorkoutView.swift` | Ink backdrop with two still colour glows (dropped when the wrist is down — `isLuminanceReduced`); clock + stats and the rest countdown sit on glass cards; Resume and Skip are the accent primary buttons, Pause / ±10 are secondary glass; heart in alert pink, flame and PAUSED in warm-up amber |
+| `WorkoutLiveActivity.swift` | Ink background tint, paper text, rest countdown + progress + keyline in the accent, session clock in paper, the sets-done bar in green |
+| `complication/RestComplication.swift` | Ring, idle glyph and REST label in the accent |
+
+**The availability rule.** `glassEffect`, `GlassEffectContainer` and the
+`.glass` / `.glassProminent` button styles exist only from iOS / watchOS 26,
+and the targets deploy below that (App 17.6, widget 18.6; the watch's minimum
+is not recorded anywhere in the repo — assume it is older). So every one is
+behind `if #available(watchOS 26.0, *)` (iOS 26 for phone code), with a solid
+fallback — a lifted `#0E1220` card with a hairline edge, bordered buttons —
+that has to look finished on its own. The gates live in ONE place per target:
+the `ftGlass(in:)` / `ftButton(prominent:)` / `FTGlassGroup` helpers at the
+bottom of `WatchWorkoutView.swift`. Call those; do not call a glass API
+directly in a view. The palette is defined once per target and kept `private`
+to its file, because each target compiles its own files (#116) — a helper in
+the watch target does not exist in the widget or the complication.
+
+The Live Activity and the complication get colours only. The system draws the
+Live Activity card and the watch face draws the complication, so there is
+nothing for `glassEffect` to do there; tinted watch faces recolour the
+complication's accent regardless.
+
+**Left alone on purpose: the launch splash.** It stays `#030712` in all four
+places it lives — `MainViewController`'s overlay, the LaunchScreen storyboard
+written by `scripts/install-icons.sh`, `ios.backgroundColor` in
+`capacitor.config.ts`, and `www/index.html` — because `icon/Splash*.png` are
+opaque RGB with `#030712` baked in. Changing the overlay alone would put a
+visibly darker 200×162 box behind the logo. Moving the splash to ink means
+regenerating those PNGs and changing all four together. The difference
+(`#030712` → `#070A14`) is a few RGB steps, and the page paints its own ink as
+soon as the splash fades.
+
+**Unverified until built on the Mac with Xcode 27.** Written on Windows, never
+compiled. After the usual sync (above), check on device:
+
+- **Watch app, workout screen** — idle, running, paused and resting. On a
+  watchOS 26+ watch the cards and buttons should be real glass; the glows
+  should vanish with the wrist down. If the watch is below 26, the solid
+  fallbacks.
+- **Live Activity on the Lock Screen** — in both light and dark mode (paper
+  text has to read on the ink either way), training and resting.
+- **Dynamic Island** — compact, minimal and expanded; the keyline is the
+  accent.
+- **The Live Activity on the watch face** (`.small`), and **the rest
+  complication** in circular, corner, inline and rectangular, on a full-colour
+  face and a tinted one.
+
 ## The paid team, and why
 
 **A free personal team expires every build after 7 days** — on both the phone
