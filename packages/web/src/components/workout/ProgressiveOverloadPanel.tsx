@@ -17,6 +17,8 @@ interface ProgressiveOverloadPanelProps {
   repRangeMin?: number | null;
   repRangeMax?: number | null;
   onClose: () => void;
+  /** Inside a Sheet: no own frame or header — the sheet has both. */
+  bare?: boolean;
 }
 
 interface HistorySet {
@@ -57,6 +59,7 @@ export function ProgressiveOverloadPanel({
   repRangeMin,
   repRangeMax,
   onClose,
+  bare,
 }: ProgressiveOverloadPanelProps) {
   const queryClient = useQueryClient();
   const [aiLoading, setAiLoading] = useState(false);
@@ -214,7 +217,8 @@ export function ProgressiveOverloadPanel({
   const sessions = historyData?.data ?? [];
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden dark:border-white/10 dark:bg-white/[0.04]">
+    <div className={bare ? '-mx-4' : 'rounded-2xl border border-gray-200 bg-white overflow-hidden dark:border-white/10 dark:bg-white/[0.04]'}>
+      <div className={bare ? 'hidden' : undefined}>
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-gray-100 dark:border-gray-800">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-sm font-semibold truncate">{exerciseName}</span>
@@ -231,6 +235,7 @@ export function ProgressiveOverloadPanel({
         >
           <X className="h-4 w-4" />
         </button>
+      </div>
       </div>
 
       <div className="px-4 pt-3 pb-1">

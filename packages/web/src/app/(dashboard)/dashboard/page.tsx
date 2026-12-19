@@ -10,7 +10,8 @@ import { programSchedule, estimateMinutes } from '@/lib/program-schedule';
 import { parseProgramTarget } from '@/lib/program-target';
 import { useAuth } from '@/providers/AuthProvider';
 import { useRestTimer } from '@/providers/RestTimerProvider';
-import { useStartOptions, useStartPlanToday, useStartSheet } from '@/components/start/StartSheet';
+import { useStartOptions, useStartSheet } from '@/components/start/StartSheet';
+import { draftFromProgramDay } from '@/lib/workout-draft';
 import { WorkoutCard } from '@/components/workout/WorkoutCard';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -261,8 +262,7 @@ function UpNext({
   sessionName?: string;
   sessionId?: string;
 }) {
-  const startPlan = useStartPlanToday();
-  const { open } = useStartSheet();
+  const { open, openPreview } = useStartSheet();
 
   if (opts.isLoading) return <Skeleton className="h-64 rounded-[24px]" />;
 
@@ -347,14 +347,15 @@ function UpNext({
             <li className="text-sm text-gray-500 dark:text-gray-400">+ {planToday.exercises.length - 3} more</li>
           )}
         </ul>
+        {/* Opens the preview first (Round 2, F.1): see the session, adjust
+            it for today, then Start. Nothing is written until then. */}
         <Button
           size="lg"
           className="w-full"
-          isLoading={startPlan.isPending}
-          onClick={() => startPlan.mutate({ program, weekNumber: schedule.currentWeek, day: planToday })}
+          onClick={() => openPreview(draftFromProgramDay(program, schedule.currentWeek, planToday, todayString()))}
         >
-          {!startPlan.isPending && <Play className="h-4 w-4 fill-current" />}
-          {startPlan.isPending ? 'Building your session…' : 'Start workout'}
+          <Play className="h-4 w-4 fill-current" />
+          Start workout
         </Button>
       </>,
       { label: WORKOUT_TYPE_LABELS[planToday.workoutType], color: WORKOUT_TYPE_COLORS[planToday.workoutType] },
@@ -442,14 +443,9 @@ function UpNext({
           ? `Your last was ${last.name ?? WORKOUT_TYPE_LABELS[last.workoutType]}. Repeat it, or pick something new.`
           : 'Pick a template, repeat a past workout, or have the AI build one.'}
       </p>
-      <div className={cn('grid gap-2', program == null && 'grid-cols-[1fr_auto]')}>
-        <Button size="lg" className="w-full" onClick={open}><Play className="h-4 w-4 fill-current" /> Pick a workout</Button>
-        {program == null && (
-          <Link href="/plan" aria-label="Plan a program">
-            <Button variant="glass" size="lg"><CalendarPlus className="h-4 w-4" /></Button>
-          </Link>
-        )}
-      </div>
+      {/* The secondary calendar icon is gone (Round 2, E): it had no label,
+          and Plan is one tab away. */}
+      <Button size="lg" className="w-full" onClick={open}><Play className="h-4 w-4 fill-current" /> Pick a workout</Button>
     </>,
   );
 }

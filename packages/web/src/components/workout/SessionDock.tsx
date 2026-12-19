@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Dumbbell } from 'lucide-react';
@@ -48,6 +48,40 @@ export function SessionDock() {
     return () => clearInterval(id);
   }, [showSessionPill, session?.running]);
 
+  // Swipe gestures on the docked rest bar. Kept local: the bar is one row
+  // with two gestures, not a list row (SwipeRow is for those).
+  const startPt = useRef<{ x: number; y: number } | null>(null);
+  const [swipeDx, setSwipeDx] = useState(0);
+  const swipe = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if ((e.target as Element).closest('button[data-no-swipe]')) return;
+      startPt.current = { x: e.clientX, y: e.clientY };
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (!startPt.current) return;
+      const dx = e.clientX - startPt.current.x;
+      if (dx < -10) setSwipeDx(Math.max(dx, -160));
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const s = startPt.current;
+      startPt.current = null;
+      setSwipeDx(0);
+      if (!s) return;
+      const dx = e.clientX - s.x;
+      const dy = e.clientY - s.y;
+      if (dx < -90 && Math.abs(dy) < 60) {
+        try { navigator.vibrate?.(10); } catch { /* unsupported */ }
+        stop();
+      } else if (dy < -40 && Math.abs(dx) < 40) {
+        expand();
+      }
+    },
+    onPointerCancel: () => {
+      startPt.current = null;
+      setSwipeDx(0);
+    },
+  };
+
   if (rest && expanded) return <RestTimerModal />;
 
   if (rest) {
@@ -60,7 +94,13 @@ export function SessionDock() {
 
     return (
       <DockFrame>
-        <div className="glass-chrome flex items-center gap-3 rounded-[26px] py-2 pl-2 pr-2">
+        <div
+          className="glass-chrome flex items-center gap-3 rounded-[26px] py-2 pl-2 pr-2"
+          // Swipe left to Skip, up to expand (Round 2, Phase C). Both have
+          // buttons: Skip on the right, and tapping the countdown expands.
+          {...swipe}
+          style={{ touchAction: 'pan-y', transform: swipeDx ? `translateX(${swipeDx}px)` : undefined, transition: swipeDx ? 'none' : 'transform 200ms' }}
+        >
           {/* Tap the countdown to expand the full ring. */}
           <button
             type="button"
