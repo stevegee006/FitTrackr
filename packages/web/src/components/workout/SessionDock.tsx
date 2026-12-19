@@ -151,7 +151,7 @@ export function SessionDock() {
 function DockFrame({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 z-[150] px-3 bottom-[calc(env(safe-area-inset-bottom,0px)+88px)] lg:bottom-6 lg:pl-60"
+      className="pointer-events-none fixed inset-x-0 z-[150] px-3 bottom-[calc(env(safe-area-inset-bottom,0px)+88px)]"
       style={{ transform: 'translateZ(0)' }}
     >
       <div className="pointer-events-auto mx-auto max-w-lg">{children}</div>
