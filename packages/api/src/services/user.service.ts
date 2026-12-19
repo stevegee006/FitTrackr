@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import type { UpdateProfileInput, UpdateSettingsInput } from '@fittrackr/shared';
+import { Prisma } from '@prisma/client';
+import { appearanceSchema } from '@fittrackr/shared';
+import type { Appearance, UpdateProfileInput, UpdateSettingsInput } from '@fittrackr/shared';
 import { NotFoundError, ValidationError } from '../utils/errors.js';
 import { encrypt } from '../utils/encryption.js';
 
@@ -87,6 +89,13 @@ export async function updateProfile(
   });
 }
 
+/** A stored appearance that no longer validates (a removed option) reads as unset. */
+function readAppearance(value: unknown): Appearance | null {
+  if (value == null) return null;
+  const parsed = appearanceSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 export async function getSettings(fastify: FastifyInstance, userId: string) {
   const settings = await fastify.prisma.userSettings.findUnique({ where: { userId } });
   if (!settings) throw new NotFoundError('User settings');
@@ -100,6 +109,7 @@ export async function getSettings(fastify: FastifyInstance, userId: string) {
     hasExerciseApiKey: !!settings.exerciseApiKey,
     preferredUnits: settings.preferredUnits,
     darkMode: settings.darkMode,
+    appearance: readAppearance(settings.appearance),
     timezone: settings.timezone,
     location: settings.location,
     cardioCountsAsTraining: settings.cardioCountsAsTraining,
@@ -114,6 +124,14 @@ export async function updateSettings(
   const updateData: Record<string, unknown> = {};
   if (data.preferredUnits !== undefined) updateData.preferredUnits = data.preferredUnits;
   if (data.darkMode !== undefined) updateData.darkMode = data.darkMode;
+  if (data.appearance !== undefined) {
+    // JSON null clears it; Prisma needs the sentinel for a nullable Json.
+    updateData.appearance = data.appearance === null ? Prisma.DbNull : data.appearance;
+    // Keep the legacy flag honest for anything that still reads it.
+    if (data.appearance && data.appearance.mode !== 'system') {
+      updateData.darkMode = data.appearance.mode === 'dark';
+    }
+  }
   if (data.cardioCountsAsTraining !== undefined) updateData.cardioCountsAsTraining = data.cardioCountsAsTraining;
   if (data.openaiApiKey !== undefined) {
     updateData.openaiApiKey = encrypt(data.openaiApiKey);
@@ -160,6 +178,7 @@ export async function updateSettings(
     hasExerciseApiKey: !!settings.exerciseApiKey,
     preferredUnits: settings.preferredUnits,
     darkMode: settings.darkMode,
+    appearance: readAppearance(settings.appearance),
     timezone: settings.timezone,
     location: settings.location,
     cardioCountsAsTraining: settings.cardioCountsAsTraining,

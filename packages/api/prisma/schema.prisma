@@ -102,6 +102,10 @@ model UserSettings {
   // weekly training-day goal and the streak. Off by default: for a lifting
   // goal, twelve walks are not five training days (Round 2, D.2).
   cardioCountsAsTraining Boolean @default(false) @map("cardio_counts_as_training")
+  // Round 4, Phase K: { bg, accent, glass, motion, mode } — see
+  // `appearanceSchema` in shared. Null until first chosen; the web app keeps a
+  // localStorage mirror and applies it before first paint.
+  appearance      Json?
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 

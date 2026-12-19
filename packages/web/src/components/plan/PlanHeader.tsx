@@ -21,8 +21,8 @@ export function PlanHeader() {
       <SegmentedNav
         ariaLabel="Plan views"
         items={[
-          { href: '/plan', label: 'Program', exact: true },
-          { href: '/plan/calendar', label: 'Calendar' },
+          { href: '/plan', label: 'Schedule', exact: true },
+          { href: '/plan/program', label: 'Program' },
           { href: '/plan/goals', label: 'Targets' },
         ]}
       />

@@ -1,10 +1,11 @@
 'use client';
 
+import { haptic } from '@/lib/native';
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
 /** Tab roots: nothing to go back to. Everything else is a pushed page. */
-const ROOTS = [/^\/dashboard$/, /^\/plan(\/calendar|\/goals)?$/, /^\/progress(\/lifts|\/body)?$/, /^\/profile$/];
+const ROOTS = [/^\/dashboard$/, /^\/plan(\/program|\/goals)?$/, /^\/progress(\/lifts|\/body)?$/, /^\/profile$/];
 
 /**
  * Swipe in from the left edge to go back, on pushed pages (Round 2, C).
@@ -63,7 +64,7 @@ export function EdgeSwipeBack() {
       const go = active && dx > 90;
       reset();
       if (go) {
-        navigator.vibrate?.(10);
+        haptic();
         router.back();
       }
     };

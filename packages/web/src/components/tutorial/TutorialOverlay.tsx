@@ -201,7 +201,7 @@ export function TutorialOverlay({
   useEffect(() => {
     if (!isActive) return;
     window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
+    window.addEventListener('scroll', measure, { capture: true, passive: true });
     return () => {
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);

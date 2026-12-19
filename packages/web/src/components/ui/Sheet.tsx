@@ -40,6 +40,13 @@ interface SheetProps {
   initial?: Detent;
   /** A pushed step: shows a back chevron in the header that calls this. */
   onBack?: () => void;
+  /**
+   * Keep the sheet (and its content) in the DOM while closed — hidden, inert,
+   * off-screen — so opening is a class change, not a mount (Round 4, J.3:
+   * the first open of the Start sheet froze for ~300ms). For sheets opened
+   * often from the same place; most should not use it.
+   */
+  keepMounted?: boolean;
 }
 
 /* How many sheets are open, mirrored onto <html data-sheets>. The tab bar and
@@ -99,14 +106,16 @@ export function Sheet({
   detents: detentsProp,
   initial,
   onBack,
+  keepMounted,
 }: SheetProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<Element | null>(null);
-  const [drag, setDrag] = useState(0);
+  // Drag offset lives in a ref and is written straight to the panel's style
+  // in a rAF — no React render per pointer move (Round 4, J.3).
   const dragRef = useRef(0);
-  const [dragging, setDragging] = useState(false);
+  const rafRef = useRef(0);
   const [mounted, setMounted] = useState(false);
 
   const detents: Detent[] =
@@ -181,8 +190,6 @@ export function Sheet({
   useEffect(() => {
     if (!open) {
       dragRef.current = 0;
-      setDrag(0);
-      setDragging(false);
       setDetent(opening());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -220,9 +227,18 @@ export function Sheet({
   const canGrowRef = useRef(canGrow);
   canGrowRef.current = canGrow;
 
+  const REST_TRANSITION = 'height var(--dur-sheet) var(--ease-ios), translate var(--dur-sheet) var(--ease-ios)';
+  const setDragging = (on: boolean) => {
+    const el = panelRef.current;
+    if (el) el.style.transition = on ? 'none' : REST_TRANSITION;
+  };
   const setD = (v: number) => {
     dragRef.current = v;
-    setDrag(v);
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      const el = panelRef.current;
+      if (el) el.style.translate = v ? `0 ${v}px` : '';
+    });
   };
 
   /** Let go: close, change detent, or spring back. `v` in px/ms, + is down. */
@@ -248,32 +264,45 @@ export function Sheet({
   // ── Header: pointer drag (mouse and touch). Claims after 6px so the back
   // and close buttons still get their clicks.
   const hdr = useRef<{ y: number; t: number; lastY: number; lastT: number; v: number; claimed: boolean; id: number } | null>(null);
+  // Move and up are tracked on the WINDOW from the press on (Round 4, M):
+  // a quick mouse drag leaves the 56px header before its first move event,
+  // so header-only handlers never saw the drag and the sheet sat still.
   const onHeaderDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    hdr.current = { y: e.clientY, t: performance.now(), lastY: e.clientY, lastT: performance.now(), v: 0, claimed: false, id: e.pointerId };
-  };
-  const onHeaderMove = (e: React.PointerEvent) => {
-    const s = hdr.current;
-    if (!s) return;
-    const dy = e.clientY - s.y;
-    if (!s.claimed) {
-      if (Math.abs(dy) < 6) return;
-      s.claimed = true;
-      setDragging(true);
-      try { (e.currentTarget as Element).setPointerCapture(e.pointerId); } catch { /* gone */ }
-    }
-    const now = performance.now();
-    s.v = (e.clientY - s.lastY) / Math.max(1, now - s.lastT);
-    s.lastY = e.clientY;
-    s.lastT = now;
-    // Down follows the finger; up rubber-bands (a third of the distance).
-    setD(dy >= 0 ? dy : dy / 3);
-  };
-  const onHeaderUp = () => {
-    const s = hdr.current;
-    hdr.current = null;
-    if (!s?.claimed) return;
-    release(dragRef.current, s.v);
+    const el = e.currentTarget as HTMLElement;
+    const now0 = performance.now();
+    hdr.current = { y: e.clientY, t: now0, lastY: e.clientY, lastT: now0, v: 0, claimed: false, id: e.pointerId };
+    const onMove = (ev: PointerEvent) => {
+      const s = hdr.current;
+      if (!s || ev.pointerId !== s.id) return;
+      const dy = ev.clientY - s.y;
+      if (!s.claimed) {
+        if (Math.abs(dy) < 6) return;
+        s.claimed = true;
+        setDragging(true);
+        try { el.setPointerCapture(ev.pointerId); } catch { /* gone */ }
+        window.getSelection()?.removeAllRanges();
+      }
+      const now = performance.now();
+      s.v = (ev.clientY - s.lastY) / Math.max(1, now - s.lastT);
+      s.lastY = ev.clientY;
+      s.lastT = now;
+      // Down follows the finger; up rubber-bands (a third of the distance).
+      setD(dy >= 0 ? dy : dy / 3);
+    };
+    const onUp = (ev: PointerEvent) => {
+      const s = hdr.current;
+      if (s && ev.pointerId !== s.id) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      hdr.current = null;
+      if (!s?.claimed) return;
+      release(dragRef.current, s.v);
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   // ── Body: touch only, native listeners (touchmove must be non-passive to
@@ -329,6 +358,48 @@ export function Sheet({
         setDetent('full');
       }
     };
+    // Mouse (Round 4, M): a desktop pull-down on the body dismisses too. Same
+    // rules as touch — list at its top, clearly downward — but never from a
+    // field or a control the drag would steal a selection or click from.
+    let ms: { x: number; y: number; lastY: number; lastT: number; v: number; claimed: boolean } | null = null;
+    const onMouseDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable], [data-no-sheet-drag], [data-swipe-row] [data-swipe-track]')) return;
+      ms = { x: e.clientX, y: e.clientY, lastY: e.clientY, lastT: performance.now(), v: 0, claimed: false };
+    };
+    const onMouseMove = (e: PointerEvent) => {
+      if (!ms) return;
+      const now = performance.now();
+      ms.v = (e.clientY - ms.lastY) / Math.max(1, now - ms.lastT);
+      ms.lastY = e.clientY;
+      ms.lastT = now;
+      const dy = e.clientY - ms.y;
+      if (!ms.claimed) {
+        if (body.scrollTop > 0 || dy <= 6 || Math.abs(dy) <= Math.abs(e.clientX - ms.x)) {
+          if (Math.abs(e.clientX - ms.x) > 6 || dy < -6) ms = null;
+          return;
+        }
+        ms.claimed = true;
+        setDragging(true);
+        try { body.setPointerCapture(e.pointerId); } catch { /* gone */ }
+        window.getSelection()?.removeAllRanges();
+      }
+      setD(Math.max(0, dy));
+    };
+    const onMouseUp = () => {
+      const s = ms;
+      ms = null;
+      if (!s?.claimed) return;
+      // The click that ends a drag must not land on a row under the cursor.
+      const eat = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
+      body.addEventListener('click', eat, { capture: true, once: true });
+      window.setTimeout(() => body.removeEventListener('click', eat, { capture: true }), 0);
+      release(dragRef.current, s.v);
+    };
+    body.addEventListener('pointerdown', onMouseDown);
+    body.addEventListener('pointermove', onMouseMove, { passive: true });
+    body.addEventListener('pointerup', onMouseUp);
+    body.addEventListener('pointercancel', onMouseUp);
     body.addEventListener('touchstart', onStart, { passive: true });
     body.addEventListener('touchmove', onMove, { passive: false });
     body.addEventListener('touchend', onEnd);
@@ -337,6 +408,10 @@ export function Sheet({
     const panel = panelRef.current;
     panel?.addEventListener('focusin', onFocus);
     return () => {
+      body.removeEventListener('pointerdown', onMouseDown);
+      body.removeEventListener('pointermove', onMouseMove);
+      body.removeEventListener('pointerup', onMouseUp);
+      body.removeEventListener('pointercancel', onMouseUp);
       body.removeEventListener('touchstart', onStart);
       body.removeEventListener('touchmove', onMove);
       body.removeEventListener('touchend', onEnd);
@@ -347,7 +422,8 @@ export function Sheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, mounted, release, detents.join()]);
 
-  if (!open || !mounted) return null;
+  if (!mounted || (!open && !keepMounted)) return null;
+  const hidden = !open;
 
   const fixedVh = detent === 'fit' ? null : DETENT_VH[detent];
 
@@ -356,13 +432,14 @@ export function Sheet({
     // sheet opened from inside a clickable card would also click the card.
     <div
       className="fixed inset-0 flex items-end justify-center"
-      style={{ zIndex: 'var(--z-sheet)' }}
+      style={{ zIndex: 'var(--z-sheet)', visibility: hidden ? 'hidden' : undefined, pointerEvents: hidden ? 'none' : undefined }}
+      aria-hidden={hidden || undefined}
+      inert={hidden || undefined}
       onClick={(e) => e.stopPropagation()}
     >
       <div
         aria-hidden
-        className="ft-fade-in absolute inset-0"
-        style={{ background: 'var(--sheet-scrim)', backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)' }}
+        className={cn(!hidden && 'ft-fade-in', 'ft-scrim absolute inset-0')}
         onClick={() => closeRef.current()}
       />
       <div
@@ -375,13 +452,13 @@ export function Sheet({
         aria-label={title ? undefined : ariaLabel}
         tabIndex={-1}
         style={{
-          translate: drag ? `0 ${drag}px` : undefined,
           height: fixedVh ? `${fixedVh}dvh` : undefined,
           maxHeight: fixedVh ? undefined : `${FIT_MAX_VH}dvh`,
-          transition: dragging ? 'none' : 'height 240ms var(--ease-out-soft), translate 220ms var(--ease-out-soft)',
+          transition: REST_TRANSITION,
         }}
         className={cn(
-          'ft-sheet-in glass-sheet ft-sheet-chrome relative flex w-full max-w-lg flex-col rounded-t-[28px] rounded-b-none border-b-0 outline-none',
+          !hidden && 'ft-sheet-in',
+          'glass-sheet ft-sheet-chrome relative flex w-full max-w-lg flex-col rounded-t-[28px] rounded-b-none border-b-0 outline-none',
           className,
         )}
       >
@@ -389,9 +466,6 @@ export function Sheet({
         <div
           data-sheet-header
           onPointerDown={onHeaderDown}
-          onPointerMove={onHeaderMove}
-          onPointerUp={onHeaderUp}
-          onPointerCancel={onHeaderUp}
           className="shrink-0 touch-none select-none"
           style={{ minHeight: 56 }}
         >

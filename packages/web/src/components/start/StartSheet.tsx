@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useUnits } from '@/lib/use-units';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -188,7 +188,20 @@ function StartSheet({
   setStep: (s: Step) => void;
 }) {
   const router = useRouter();
-  const opts = useStartOptions(open);
+  // Warm up once the app is idle (Round 4, J.3): fetch today's plan and the
+  // recent sessions, and keep the sheet mounted (hidden) so the first open is
+  // a class change instead of a mount + fetch — that was a ~300ms freeze.
+  const [warm, setWarm] = useState(false);
+  useEffect(() => {
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(() => setWarm(true), { timeout: 2000 });
+      return () => (window as any).cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(() => setWarm(true), 800);
+    return () => window.clearTimeout(t);
+  }, []);
+  const opts = useStartOptions(open || warm);
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const today = todayString();
 
@@ -229,6 +242,7 @@ function StartSheet({
       title={title}
       onBack={back}
       detents={step.kind === 'preview' ? ['full'] : undefined}
+      keepMounted={warm && step.kind === 'list'}
     >
       {step.kind === 'preview' ? (
         <WorkoutPreview key={step.draft.title + step.draft.exercises.length} initial={step.draft} onDone={onClose} />

@@ -87,7 +87,7 @@ export default function ProgramSummaryPage() {
       <PageHeader
         title={s.program.name}
         subtitle={`${s.program.durationWeeks}-week program${s.adherence.firstWorkout ? ` · ${s.adherence.firstWorkout} → ${s.adherence.lastWorkout}` : ''}`}
-        back="/plan"
+        back="/plan/program"
       />
 
       {noData ? (

@@ -14,8 +14,7 @@ import type { RestContext } from '@/lib/rest';
 import { useRestTimer } from '@/providers/RestTimerProvider';
 import {
   syncWorkoutActivity, endWorkoutActivity, startWatchWorkout, stopWatchWorkout,
-  syncWatchRest, setWatchPaused, onWatchPauseChanged, saveWorkoutToHealth,
-} from '@/lib/native';
+  syncWatchRest, setWatchPaused, onWatchPauseChanged, saveWorkoutToHealth, haptic } from '@/lib/native';
 import { DurationEditModal, MAX_DURATION_MIN } from '@/components/workout/DurationEditModal';
 import { markCelebrate } from '@/components/workout/CelebrationBurst';
 import { ExerciseSearchForm } from '@/components/exercise/ExerciseSearchForm';
@@ -32,7 +31,7 @@ import { useDeleteWorkout } from '@/lib/use-delete-workout';
 import { SwipeRow } from '@/components/ui/SwipeRow';
 import { MenuRow } from '@/components/ui/MenuRow';
 import { SwipeHint } from '@/components/workout/SwipeHint';
-import { parseDateLocal, formatDuration } from '@/lib/utils';
+import { parseDateLocal, formatDuration, todayString } from '@/lib/utils';
 import { ChevronLeft, ChevronDown, ChevronRight, Plus, Trash2, Timer, Sparkles, Check, Flame, Pause, Play, Flag, Link2, Unlink2, ArrowUp, ArrowDown,  BarChart3, StickyNote, Ruler, Repeat, MoreHorizontal, Clock, Type } from 'lucide-react';
 import Link from 'next/link';
 
@@ -69,9 +68,19 @@ const WATCH_REMINDER_KEY = 'fittrackr_watch_reminder';
  */
 const MAX_WORKOUT_SECONDS = 24 * 60 * 60;
 
+/**
+ * Whether to show the "start your watch workout" toast. Once a day at most
+ * (Round 4, M): on every start it sat over the third set row, and someone who
+ * wears the watch knows by the second session.
+ */
 function watchReminderEnabled(): boolean {
   try {
-    return localStorage.getItem(WATCH_REMINDER_KEY) !== 'off';
+    const v = localStorage.getItem(WATCH_REMINDER_KEY);
+    if (v === 'off') return false;
+    const today = todayString();
+    if (v === today) return false;
+    localStorage.setItem(WATCH_REMINDER_KEY, today);
+    return true;
   } catch {
     return true;
   }
@@ -543,6 +552,7 @@ export default function WorkoutDetailPage() {
         ),
       }),
     onSuccess: () => {
+      haptic('success');
       // Stop the ticker WITHOUT persisting — pauseClock() saves, so calling it
       // after clearTimerState() re-created the key it had just removed.
       // Before setClockRunning, which retriggers the sync effect.
@@ -1314,6 +1324,14 @@ export default function WorkoutDetailPage() {
             />
           )}
 
+          {/* Where a borrowed starting weight came from (Round 4, M) — the
+              preview said it; the workout should too, until a set is done. */}
+          {!collapsed && plan?.loadNote && !workingSets.some((s) => s.isCompleted) && (
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Starting weight {plan.loadNote.replace(/^From /, 'from ')} · 90%
+            </p>
+          )}
+
           {!collapsed && (
             <div className="flex items-center gap-2 flex-wrap mt-1.5">
               {/* Rep range display / edit */}
@@ -1702,7 +1720,7 @@ export default function WorkoutDetailPage() {
               style={{ WebkitTouchCallout: 'none' }}
               onContextMenu={(e) => { e.preventDefault(); setShowWorkoutMenu(true); }}
               onPointerDown={() => {
-                titlePress.current = window.setTimeout(() => { navigator.vibrate?.(10); setShowWorkoutMenu(true); }, 500);
+                titlePress.current = window.setTimeout(() => { haptic('medium'); setShowWorkoutMenu(true); }, 500);
               }}
               onPointerUp={() => window.clearTimeout(titlePress.current)}
               onPointerLeave={() => window.clearTimeout(titlePress.current)}
@@ -1997,7 +2015,7 @@ export default function WorkoutDetailPage() {
           </Sheet>
           {isFinished && (
             <Link href={`/workouts/${id}/summary`}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-sm font-semibold transition-all shadow-lg shadow-indigo-500/20">
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-sm font-semibold transition-[transform,opacity] shadow-lg shadow-indigo-500/20">
               <BarChart3 className="h-4 w-4" />
               View Summary
             </Link>

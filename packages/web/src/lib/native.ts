@@ -63,6 +63,30 @@ function plugins(): Record<string, any> | null {
   }
 }
 
+// ─── Haptics ─────────────────────────────────────────────────────────────────
+
+export type HapticKind = 'light' | 'medium' | 'success' | 'warning';
+
+/**
+ * A tap you can feel (Round 4, J.3). `navigator.vibrate` does nothing on iOS —
+ * Safari and WKWebView never implemented it — so in the native shell this
+ * goes through Capacitor Haptics (`@capacitor/haptics`, registered by
+ * `cap sync ios`). Elsewhere it falls back to vibrate (Android), else nothing.
+ */
+export function haptic(kind: HapticKind = 'light'): void {
+  const h = plugins()?.Haptics;
+  try {
+    if (h) {
+      if (kind === 'success' || kind === 'warning') void h.notification?.({ type: kind.toUpperCase() });
+      else void h.impact?.({ style: kind === 'medium' ? 'MEDIUM' : 'LIGHT' });
+      return;
+    }
+    navigator.vibrate?.(kind === 'success' ? [10, 40, 10] : 10);
+  } catch {
+    /* unsupported */
+  }
+}
+
 /** True inside the native shell. Use it to hide UI that only works there. */
 export function isNativeShell(): boolean {
   return plugins() !== null;

@@ -1,11 +1,12 @@
 'use client';
 
+import { haptic } from '@/lib/native';
 import { useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
 /**
  * Swipe sideways between a tab's segments (Round 2, C) — used by Plan
- * (Program · Calendar · Targets). The content follows the finger; past a
+ * (Schedule · Program · Targets). The content follows the finger; past a
  * quarter of the width, or a quick flick, it goes to the neighbour.
  *
  * Leaves alone anything that swipes on its own: swipe rows, the calendar
@@ -64,7 +65,7 @@ export function SegmentPager({ hrefs, children }: { hrefs: string[]; children: R
     const next = index + dir;
     set(0);
     if (dir !== 0 && next >= 0 && next < hrefs.length) {
-      navigator.vibrate?.(10);
+      haptic();
       router.replace(hrefs[next]);
     }
   };

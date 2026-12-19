@@ -1,5 +1,6 @@
 'use client';
 
+import { haptic } from '@/lib/native';
 import { markSwipeHintSeen } from '@/components/workout/SwipeHint';
 import { useState, useEffect } from 'react';
 import { MathInput } from '@/components/ui/MathInput';
@@ -385,6 +386,7 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onRequestDe
 
   function handleToggleComplete() {
     if (!set.isCompleted) {
+      haptic('light');
       // One request carrying every field plus the completion flag.
       updateMutation.mutate({
         ...(isCardio

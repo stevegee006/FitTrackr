@@ -187,6 +187,18 @@ export default async function exercisePreferenceRoutes(fastify: FastifyInstance)
           // existed (or by someone who never ticks). Generous, as elsewhere.
           if (w.completedAt != null && w.sets.length > 0) return { data: { logDate: w.logDate, sets: w.sets } };
         }
+        // Nothing finished or ticked — fall back to the most recent session
+        // from an EARLIER day with real weights in it (Round 4, M: a Bulgarian
+        // split squat logged at 50 lb on Nov 14 by import, never ticked, gave
+        // "Set a starting weight"). A day before `before` is history whether
+        // or not it was ticked; same-day and later unticked sessions are still
+        // plans and stay out.
+        const cutoff = before && /^\d{4}-\d{2}-\d{2}$/.test(before) ? before : new Date().toISOString().slice(0, 10);
+        for (const w of recent) {
+          if (w.logDate.toISOString().slice(0, 10) >= cutoff) continue;
+          const weighted = w.sets.filter((s) => (s.weightKg ?? 0) > 0 || (s.reps ?? 0) > 0);
+          if (weighted.length > 0) return { data: { logDate: w.logDate, sets: weighted } };
+        }
         return { data: null };
       }
 

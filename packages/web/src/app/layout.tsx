@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import { AuthProvider } from '@/providers/AuthProvider';
 import { QueryProvider } from '@/providers/QueryProvider';
-import { ThemeProvider } from '@/providers/ThemeProvider';
+import { AppearanceSync, ThemeProvider } from '@/providers/ThemeProvider';
+import { appearanceBootScript } from '@/lib/appearance';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -25,8 +26,10 @@ export const metadata: Metadata = {
   },
 };
 
+// No `themeColor` here: <meta name="theme-color"> belongs to the appearance
+// boot script below, which sets it to the chosen background (Phase K) — a
+// static one from Next would be put back on every navigation.
 export const viewport: Viewport = {
-  themeColor: '#070a14',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
@@ -37,6 +40,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        {/* Appearance (Round 4, Phase K): data-bg / data-accent / data-glass /
+            data-motion and .dark on <html> BEFORE first paint — no flash. */}
+        <script dangerouslySetInnerHTML={{ __html: appearanceBootScript() }} />
         {/* iOS standalone PWA — Next.js outputs mobile-web-app-capable but iOS needs the apple- prefix */}
         <meta name="apple-mobile-web-app-capable" content="yes" />
         {/* iOS PWA Splash Screens — portrait orientation for all devices */}
@@ -57,14 +63,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="text-gray-900 dark:text-gray-100 antialiased">
         {/* The colour fields glass needs behind it to read as glass. */}
-        <div aria-hidden className="ft-ambient">
-          <span />
-          <span />
-          <span />
-        </div>
+        <div aria-hidden className="ft-ambient" />
         <ThemeProvider>
           <QueryProvider>
-            <AuthProvider>{children}</AuthProvider>
+            <AuthProvider>
+              <AppearanceSync />
+              {children}
+            </AuthProvider>
           </QueryProvider>
         </ThemeProvider>
       </body>

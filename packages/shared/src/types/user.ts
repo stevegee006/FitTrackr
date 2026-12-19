@@ -74,6 +74,8 @@ export interface UserSettings {
   hasExerciseApiKey: boolean;
   preferredUnits: Units;
   darkMode: boolean;
+  /** Round 4, Phase K. Null until the athlete first picks one. */
+  appearance: import('../constants/appearance.js').Appearance | null;
   timezone: string | null;
   location: string | null;
   /** Cardio-only days count toward the weekly training-day goal (D.2). */

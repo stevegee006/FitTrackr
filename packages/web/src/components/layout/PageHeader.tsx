@@ -91,7 +91,7 @@ export function Segmented<T extends string>({
 }
 
 /**
- * The same segmented control, for sub-views that are ROUTES (/plan/calendar,
+ * The same segmented control, for sub-views that are ROUTES (/plan/program,
  * /progress/recap): each segment is a link, so the browser's back button and
  * a shared URL both land on the right view.
  */

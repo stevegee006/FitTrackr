@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { excludePending } from '@/lib/use-delete-workout';
-import { programFirstDay } from '@/components/plan/ProgramsView';
+import { WeekStrip } from '@/components/plan/WeekStrip';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Play, Flame, Trophy, Sparkles, Moon, CalendarPlus, Dumbbell, CheckCircle2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import { todayString, addDays } from '@/lib/utils';
 import { weeklyStreak, bestWeeklyStreak } from '@/lib/streak';
-import { useCardioCounts, daysOfGoal } from '@/components/progress/data';
+import { useCardioCounts } from '@/components/progress/data';
 import { programSchedule, estimateMinutes } from '@/lib/program-schedule';
 import { parseProgramTarget } from '@/lib/program-target';
 import { useAuth } from '@/providers/AuthProvider';
@@ -19,11 +19,8 @@ import { WorkoutRow } from '@/components/workout/WorkoutRow';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Spinner';
-import { cn } from '@/lib/utils';
 import type { Workout, UserProfile, TrainingGoal, MuscleGroup } from '@fittrackr/shared';
 import { MUSCLE_GROUP_LABELS, MUSCLE_GROUP_COLORS, WORKOUT_TYPE_LABELS, WORKOUT_TYPE_COLORS } from '@fittrackr/shared';
-
-const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 /**
  * Today: open the app, see your next session, start it in one tap.
@@ -69,10 +66,6 @@ export default function TodayPage() {
     queryKey: ['profile'],
     queryFn: () => apiFetch<{ data: UserProfile }>('/users/me/profile'),
   });
-  const { data: weekData, isLoading: weekLoading } = useQuery({
-    queryKey: ['workouts', weekStart, weekEnd],
-    queryFn: () => apiFetch<{ data: Workout[] }>(`/workouts?from=${weekStart}&to=${weekEnd}&limit=20`),
-  });
   const streakFrom = addDays(today, -371);
   const { data: rangeData } = useQuery({
     queryKey: ['workouts-range', streakFrom, today],
@@ -96,29 +89,7 @@ export default function TodayPage() {
   const streak = weeklyStreak(doneDates, today, weeklyGoal);
   const best = bestWeeklyStreak(doneDates, today, weeklyGoal);
 
-  // ── The week strip: done / planned / today. ──
-  const weekWorkouts = weekData?.data ?? [];
-  const planDays = new Set(
-    opts.schedule?.status === 'active' ? opts.schedule.week?.days.map((d) => d.dayOfWeek) ?? [] : [],
-  );
-  const strip = DAY_LETTERS.map((letter, i) => {
-    const date = addDays(weekStart, i);
-    const onDay = weekWorkouts.filter((w) => String(w.logDate).slice(0, 10) === date);
-    const done = onDay.some(counts);
-    return {
-      letter,
-      date,
-      done,
-      // Cardio on a day that doesn't count it: shown, but not as a done day.
-      cardio: !done && onDay.some((w) => w.kind === 'cardio'),
-      // A program day before the program existed was never planned (Round 3, I).
-      planned:
-        (planDays.has(i + 1) && (!opts.program || date >= programFirstDay(opts.program)))
-        || onDay.some((w) => !w.completedAt && w.source !== 'HEALTHKIT'),
-      isToday: date === today,
-    };
-  });
-  const daysDone = strip.filter((d) => d.done).length;
+  // ── The week strip (done / planned / today) is components/plan/WeekStrip. ──
 
   // ── Volume against target. ──
   const targets = ((goalData?.data?.volumeTargets as { weeklySetTargets?: Partial<Record<MuscleGroup, number>> } | undefined)
@@ -133,6 +104,13 @@ export default function TodayPage() {
     .sort((a, b) => (b.target ?? b.sets) - (a.target ?? a.sets))
     .slice(0, 6);
   const lastWeekSets = Object.values(lastWeekVolume?.data?.volumeByMuscle ?? {}).reduce((a, b) => a + (b ?? 0), 0);
+  // What last week held, by kind — so a week of only cardio says so instead
+  // of "log a session" (Round 4, M).
+  const lastWeekEnd = addDays(lastWeekStart, 6);
+  const lastWeekCardio = (rangeData?.data ?? []).filter((w) => {
+    const d = String(w.logDate).slice(0, 10);
+    return d >= lastWeekStart && d <= lastWeekEnd && w.kind === 'cardio';
+  }).length;
 
   const recent = opts.finished;
 
@@ -170,39 +148,8 @@ export default function TodayPage() {
           {/* 2 ── Up Next */}
           <UpNext opts={opts} sessionName={session?.name} sessionId={session?.workoutId} />
 
-          {/* 3 ── This week */}
-          <Link href="/progress/recap" className="block">
-            <Card variant="glass" className="rounded-[24px] px-5 py-4">
-              <div className="mb-3 flex items-baseline justify-between">
-                <h2 className="font-bold">This week</h2>
-                <span className="text-sm text-gray-500 dark:text-gray-400">
-                  {weekLoading ? '…' : daysDone > weeklyGoal ? daysOfGoal(daysDone, weeklyGoal) : `${daysDone} of ${weeklyGoal} days`}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                {strip.map((d) => (
-                  <div key={d.date} className="flex flex-col items-center gap-1.5">
-                    <span className="text-xs font-medium text-gray-500 dark:text-gray-400">{d.letter}</span>
-                    <span
-                      aria-label={`${d.date}: ${d.done ? 'trained' : d.cardio ? 'cardio' : d.planned ? 'planned' : 'rest'}`}
-                      className={cn(
-                        'h-8 w-8 rounded-full transition-colors',
-                        d.done
-                          ? 'bg-done'
-                          : d.isToday
-                            ? 'border-2 border-indigo-300 bg-indigo-500/80 shadow-[0_0_16px_var(--accent-glow)]'
-                            : d.planned
-                              ? 'border-2 border-indigo-400/50 bg-transparent'
-                              : d.cardio
-                                ? 'border-2 border-dashed border-gray-400/70 bg-gray-200 dark:border-white/30 dark:bg-white/[0.07]'
-                                : 'bg-gray-200 dark:bg-white/[0.07]',
-                      )}
-                    />
-                  </div>
-                ))}
-              </div>
-            </Card>
-          </Link>
+          {/* 3 ── This week: tap for the calendar, swipe for other weeks (Round 4, L.1) */}
+          <WeekStrip program={opts.program} counts={counts} weeklyGoal={weeklyGoal} />
         </div>
 
         <div className="space-y-4">
@@ -242,7 +189,9 @@ export default function TodayPage() {
               <p className="text-sm text-gray-500 dark:text-gray-400">
                 {lastWeekSets > 0
                   ? `${Math.round(lastWeekSets)} working sets last week. This week’s bars fill in as you train.`
-                  : 'Your weekly volume shows up here once you log a session.'}
+                  : lastWeekCardio > 0
+                    ? `No strength sessions last week · ${lastWeekCardio} cardio`
+                    : 'Your weekly volume shows up here once you log a session.'}
               </p>
             )}
           </Card>
@@ -252,7 +201,8 @@ export default function TodayPage() {
             <section>
               <div className="mb-2 flex items-baseline justify-between px-1">
                 <h2 className="font-bold">Recent</h2>
-                <Link href="/plan/calendar" className="inline-flex items-center text-sm text-gray-500 dark:text-gray-400">
+                {/* Schedule, filtered to what was logged (Round 4, L.1). */}
+                <Link href="/plan?show=logged" className="inline-flex items-center text-sm text-gray-500 dark:text-gray-400">
                   See all <ChevronRight className="h-4 w-4" />
                 </Link>
               </div>
@@ -392,7 +342,7 @@ function UpNext({
           <Link href={`/programs/${program.id}/summary`}>
             <Button variant="glass" size="lg" className="w-full">Summary</Button>
           </Link>
-          <Link href={`/plan?next=${program.id}`}>
+          <Link href={`/plan/program?next=${program.id}`}>
             <Button size="lg" className="w-full"><Sparkles className="h-4 w-4" /> Next block</Button>
           </Link>
         </div>

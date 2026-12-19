@@ -174,6 +174,72 @@ const program = () => ({
   eq('other weeks have none', data.weeks[0].note, undefined);
 }
 
+// ─── moveDay ──────────────────────────────────────────────────────────────────
+// The calendar's drag / "Move to…": Monday's push to Tuesday, a rest day.
+{
+  const { data, applied } = applyProgramEdits(program(), [
+    { op: 'moveDay', from: { week: 2, dayOfWeek: 1 }, to: { week: 2, dayOfWeek: 2 } },
+  ]);
+  eq('move to a rest day matches one', applied[0].matched, 1);
+  eq('move: no warning', applied[0].warning, undefined);
+  eq('move: days in week 2', data.weeks[1].days.map((d) => [d.dayOfWeek, d.workoutType]), [[2, 'PUSH'], [3, 'PULL']]);
+  eq('move: exercises travel with the day', data.weeks[1].days[0].exercises[0].name, 'Barbell Bench Press');
+  eq('move: other weeks untouched', data.weeks[0].days.map((d) => d.dayOfWeek), [1, 3]);
+}
+
+// Onto a day that already has a session: the two swap, nothing is lost.
+{
+  const { data, applied } = applyProgramEdits(program(), [
+    { op: 'moveDay', from: { week: 1, dayOfWeek: 1 }, to: { week: 1, dayOfWeek: 3 } },
+  ]);
+  eq('swap matches two', applied[0].matched, 2);
+  eq('swap: Monday is now the pull', data.weeks[0].days.map((d) => [d.dayOfWeek, d.workoutType]), [[1, 'PULL'], [3, 'PUSH']]);
+  eq('swap: still two days', data.weeks[0].days.length, 2);
+}
+
+// Across weeks: Wednesday of week 1 → Sunday of week 2, kept in weekday order.
+{
+  const { data, applied } = applyProgramEdits(program(), [
+    { op: 'moveDay', from: { week: 1, dayOfWeek: 3 }, to: { week: 2, dayOfWeek: 7 } },
+  ]);
+  eq('cross-week matches one', applied[0].matched, 1);
+  eq('cross-week: source lost the day', data.weeks[0].days.map((d) => d.dayOfWeek), [1]);
+  eq('cross-week: target gained it, sorted', data.weeks[1].days.map((d) => [d.dayOfWeek, d.workoutType]), [[1, 'PUSH'], [3, 'PULL'], [7, 'PULL']]);
+}
+
+// Across weeks onto an occupied day: a swap between the two weeks.
+{
+  const { data, applied } = applyProgramEdits(program(), [
+    { op: 'moveDay', from: { week: 1, dayOfWeek: 3 }, to: { week: 2, dayOfWeek: 1 } },
+  ]);
+  eq('cross-week swap matches two', applied[0].matched, 2);
+  eq('cross-week swap: week 1', data.weeks[0].days.map((d) => [d.dayOfWeek, d.workoutType]), [[1, 'PUSH'], [3, 'PUSH']]);
+  eq('cross-week swap: week 2', data.weeks[1].days.map((d) => [d.dayOfWeek, d.workoutType]), [[1, 'PULL'], [3, 'PULL']]);
+}
+
+// Nothing to move, no such week, or no move at all: reported, not thrown.
+{
+  const { data, applied } = applyProgramEdits(program(), [
+    { op: 'moveDay', from: { week: 1, dayOfWeek: 2 }, to: { week: 1, dayOfWeek: 4 } },
+    { op: 'moveDay', from: { week: 1, dayOfWeek: 1 }, to: { week: 9, dayOfWeek: 1 } },
+    { op: 'moveDay', from: { week: 1, dayOfWeek: 1 }, to: { week: 1, dayOfWeek: 1 } },
+    { op: 'moveDay', from: { week: 1, dayOfWeek: 1 }, to: { week: 1, dayOfWeek: 8 } },
+  ]);
+  eq('rest day: matches nothing', applied[0].matched, 0);
+  eq('rest day: warns', typeof applied[0].warning, 'string');
+  eq('missing week: matches nothing', applied[1].matched, 0);
+  eq('same day: matches nothing', applied[2].matched, 0);
+  eq('day 8: matches nothing', applied[3].matched, 0);
+  eq('failed moves change nothing', data.weeks[0].days.map((d) => d.dayOfWeek), [1, 3]);
+}
+
+// Non-mutating, like every other op.
+{
+  const original = program();
+  applyProgramEdits(original, [{ op: 'moveDay', from: { week: 1, dayOfWeek: 1 }, to: { week: 1, dayOfWeek: 3 } }]);
+  eq('move: input not mutated', original.weeks[0].days.map((d) => d.workoutType), ['PUSH', 'PULL']);
+}
+
 // ─── Safety ───────────────────────────────────────────────────────────────────
 // Non-mutating: the caller holds the original until the result is saved, so a
 // half-applied batch can never be what gets written.
