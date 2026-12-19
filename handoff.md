@@ -1,6 +1,13 @@
 # HANDOFF — FitTrackr
 
-_Last updated: 2026-09-24 (through `599f63d`. **Two things to read first if you
+_Last updated: 2026-12-18 (through the Liquid Glass redesign, `39ce994` →
+`0035da5`). **The whole web app was reorganised and restyled** from
+`FITTRACKR_UX_REDESIGN.md` (seven phases, all shipped): five tabs (Today · Plan ·
+Start · Progress · Me), a glass design system, a logger with no blocking
+modals, Me as one autosaving list, and the native watch / Live Activity /
+complication on the same palette (Swift **not yet compiled** — see the
+"Redesign" section below, then #148–#154). Before that, through `599f63d`:
+**Two things to read first if you
 are picking this up cold.** (1) The 09-12 QOL batch shipped: per-exercise
 remembered rest, a rest timer that survives leaving the page, bulk set apply,
 an applyable AI suggestion, and today's unfinished session at the top of the
@@ -58,6 +65,62 @@ breaking something._
 > There is still no frontend test runner, and this batch is a fresh argument
 > for one: the tutorial dead-ending, the orphaned pages, and the cramped rings
 > were all found by a human looking at a screen.
+
+## Redesign (2026-12-18) — what moved where
+
+The spec is `FITTRACKR_UX_REDESIGN.md` (kept outside the repo, with a UX review
+doc and a deck). Commits: `0082cf8` native palette, `39ce994` design system +
+nav + Today, `d6aa2cb` logger, `0147ab2` Me + Progress, `0035da5` polish.
+
+**Routes.** Old URLs 308-redirect (`next.config.ts`), so bookmarks keep working.
+
+| Tab | Route | Contents |
+|---|---|---|
+| Today | `/dashboard` | Greeting + streak chip, **Up Next** hero (today's program session with Start, Resume, Done today, Program complete, or rest day), week strip, volume vs target, last 3 sessions |
+| Plan | `/plan`, `/plan/calendar`, `/plan/goals` | Programs (`components/plan/ProgramsView`), calendar (`CalendarView`), set targets (`GoalsView`). `/exercises` and `/exercises/:id` light this tab |
+| Start | centre button → `StartSheet` | Today's plan, repeat last, templates, AI generate / import. Mid-session it is **Resume** with a live ring |
+| Progress | `/progress`, `/recap`, `/lifts`, `/body`, `/awards`, `/coach` (all under `/progress/`) | Overview with Week/4wk/12wk/Program/Year, the weekly recap, PRs, body + quick weight log, awards, the AI coach |
+| Me | `/profile`, `/profile/{settings,security,photos}` | One grouped list. Training and Body fields **autosave** |
+
+`/workouts/new?type=|from=|date=` is a **draft**: it writes nothing until
+Start. `/workouts/:id?start=1` opens the logger with the clock already running
+— that is how Today's Start is one tap. Old → new: `/programs`→`/plan`,
+`/workouts`→`/plan/calendar`, `/training-goals`→`/plan/goals`,
+`/trends`→`/progress`, `/recap`→`/progress/recap`, `/coach`→`/progress/coach`.
+
+**Design system** (`app/globals.css`). The `gray-*` and `indigo-*` scales are
+*redefined* in `@theme` (ink ramp; indigo rebuilt on the accent `#6E73F5`), so
+existing classes retinted without touching 17k lines. `emerald` is untouched
+and means **done** only. Utilities: `glass` (in-flow), `glass-chrome` (for
+`position: fixed` — blur on a pseudo-element child, see #149), `surface`,
+`accent-glow`. Primitives: `components/ui/Sheet`, `providers/FeedbackProvider`
+(`toast` with Undo, `confirm` as a sheet — never `alert()`/`confirm()`),
+`components/layout/PageHeader` (+ `Segmented`, `SegmentedNav`). Reduced motion
+and reduced transparency are honoured in CSS.
+
+**Desktop.** At ≥1024px a glass side rail replaces the floating tab bar. Today
+and Progress go two-column; every other page stays phone width. This
+**reverses `38ff3a7`** ("one phone-width layout") on purpose — the spec asks
+for the rail.
+
+**Data.** Migration `0015` adds `workouts.accepted_suggestions` (JSONB): Apply
+on an overload suggestion stores it, and the session coach now gets the rep
+range, the last 8 sessions and that accepted suggestion (spec 3.8). Programs
+gained derived `startDate`/`endDate` (#151).
+
+**Native.** `apps/ios/native/watch/WatchWorkoutView.swift`,
+`WorkoutLiveActivity.swift` and `complication/RestComplication.swift` use the
+same palette; real Liquid Glass only behind `#available(watchOS 26.0, *)`.
+**Written on Windows and not compiled** — build on the Mac before trusting it;
+`apps/ios/README.md` "Liquid Glass on the native surfaces" lists the one
+signature to fall back on.
+
+**Local stack used to build this** (first time the UI was driven in a real
+browser during development): Postgres 17 and Redis 7 in Docker
+(`fittrackr-dev-pg` on 127.0.0.1:55433, `fittrackr-dev-redis` on :56380),
+env in `.env.dev.local` (gitignored), `.claude/launch.json` for the two dev
+servers, and `packages/api/prisma/seed-demo.ts` for a demo lifter with ten
+weeks of history and a running program — see #154.
 
 ## Goal
 
@@ -424,6 +487,9 @@ photos to a relative directory that is lost on container restart unless
 volume-mounted. Frontend uses `NEXT_PUBLIC_API_URL`.
 
 ### Web layout — `packages/web/src`
+
+> **Superseded in part by the 2026-12-18 redesign** — the route table below
+> predates it. See "Redesign" near the top for the current tabs and routes.
 
 Next.js 15 App Router, `output: 'standalone'`, path alias `@/*` → `./src/*`,
 `transpilePackages` for `@fittrackr/shared`. **Practically the entire app is
@@ -2049,6 +2115,58 @@ is exactly why it is written down here.
     generate fails *silently*. Both the safe-area scrim height and the nav's
     `translateZ(0)` are inline for this reason, as is the settings toggle knob
     offset.
+
+
+148. **`next build` while `next dev` is running breaks the dev server.** Both
+    write `packages/web/.next`; the build replaces the dev chunks and the dev
+    server then serves 404s for its own JavaScript — the page sits on a
+    spinner forever with nothing useful in the server log. Stop the dev
+    server, `rm -rf packages/web/.next`, start it again. (The build's trailing
+    `EPERM ... symlink` on Windows is the known standalone-copy failure and is
+    harmless; "Compiled successfully" + all pages generated is the real check.)
+
+149. **Fixed glass is the #56 hazard again.** `position: fixed` plus
+    `backdrop-filter` drifts and repaints badly on iOS Safari. The tab bar,
+    rest dock and toasts therefore use `glass-chrome`, which puts the blur on a
+    `::before` child, and the fixed wrapper carries `transform: translateZ(0)`.
+    **Unverified on a device.** If it misbehaves, the fallback is one line in
+    `globals.css`: give `glass-chrome::before` `background: var(--glass-solid)`
+    and no filter.
+
+150. **`gray-*` and `indigo-*` are not Tailwind's colours any more.** They are
+    redefined in `@theme`: `gray-950` is the ink background, `gray-900` the
+    solid surface, `indigo-500` the accent. A new component written "the
+    usual way" therefore matches automatically — but do not reach for
+    `emerald`/`green` for an action: green means done. And `cn` is plain
+    `clsx` (no tailwind-merge), so two width classes on one element resolve by
+    stylesheet order, not by which you wrote last — pass sizes separately.
+
+151. **A program has no start-date column.** `startDate`/`endDate` are derived
+    in `program.service.ts` (`withDates`): the Monday of the first workout
+    logged against the program, else the Monday of its creation week; end is
+    start + duration. Status (upcoming / active / completed) and the current
+    week are computed on the client from local today
+    (`lib/program-schedule.ts`). A program generated but not started for two
+    weeks therefore reads as week 3 — deliberate, since nothing records an
+    intended start. Add a column if that starts to matter.
+
+152. **Delete with Undo is a deferred request, not a soft delete.** The logger
+    leaves for Today at once and fires `DELETE /workouts/:id` 6.2 s later
+    unless Undo was tapped. Close the app inside that window and the workout
+    survives — the safe failure. Anything that lists workouts may show the
+    doomed one for those seconds.
+
+153. **React events bubble through portals along the component tree.** A
+    `Sheet` opened from inside a clickable card (the exercise header collapses
+    on click) delivered every click inside the sheet to the card as well. The
+    Sheet root now stops propagation; keep it that way.
+
+154. **The demo seed deletes and recreates its user.** `seed-demo.ts` refuses
+    to run unless `DATABASE_URL` points at localhost, then rebuilds
+    `demo@fittrackr.test` from scratch (credentials are in the file) — which
+    invalidates any browser session logged in as it. Log in again after every
+    reseed. Rebuilding `packages/shared` (#63/#64) also crashes a running API
+    `tsx watch` with `ERR_MODULE_NOT_FOUND`; restart it.
 
 ## Recent work log (2026-08-26 → 2026-09-09)
 

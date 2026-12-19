@@ -5,10 +5,11 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
-import { addDays, todayString } from '@/lib/utils';
+import { addDays, todayString, parseDateLocal } from '@/lib/utils';
+import { Segmented } from '@/components/layout/PageHeader';
 import { TrendingUp, Ruler } from 'lucide-react';
 import { MUSCLE_GROUP_LABELS, MUSCLE_GROUP_COLORS, PRIMARY_MUSCLE_GROUPS, ALL_MUSCLE_GROUPS } from '@fittrackr/shared';
-import type { BodyMeasurement, MuscleGroup } from '@fittrackr/shared';
+import type { BodyMeasurement, MuscleGroup, Program } from '@fittrackr/shared';
 
 type TrendsTab = 'training' | 'measurements';
 
@@ -185,8 +186,9 @@ const KG_PER_LB = 0.453592;
 const LB_PER_KG = 2.20462;
 const IN_PER_CM = 1 / 2.54;
 
-export default function TrendsPage() {
-  const [tab, setTab] = useState<TrendsTab>('training');
+/** `view` picks the Progress sub-view: Overview (training) or Body. */
+export default function OverviewView({ view = 'training' }: { view?: TrendsTab }) {
+  const tab = view;
   const today = todayString();
   const weekStart = addDays(today, -((new Date().getDay() + 6) % 7));
   const weekEnd = addDays(weekStart, 6);
@@ -196,16 +198,43 @@ export default function TrendsPage() {
 
   type VolumeResponse = { data: { volumeByMuscle: Record<string, number>; totalWeightKg: number } };
 
-  // This week's volume per muscle group
+  // The window. This week by default; 4 and 12 weeks, the running program, or
+  // the last year — each compared with the window before it. Over more than a
+  // week the bars show the weekly AVERAGE, so they still read against the
+  // weekly target.
+  const [range, setRange] = useState<'1w' | '4w' | '12w' | 'program' | 'year'>('1w');
+  const { data: programRes } = useQuery({
+    queryKey: ['program-active'],
+    queryFn: () => apiFetch<{ data: Program | null }>('/programs/active'),
+  });
+  const program = programRes?.data ?? null;
+  const spanWeeks = range === '4w' ? 4 : range === '12w' ? 12 : range === 'year' ? 52 : 1;
+  let from = addDays(weekStart, -(spanWeeks - 1) * 7);
+  let to = weekEnd;
+  if (range === 'program' && program?.startDate) {
+    from = program.startDate.slice(0, 10);
+    const end = program.endDate?.slice(0, 10);
+    to = end && end < weekEnd ? end : weekEnd;
+  }
+  const weeks = Math.max(1, Math.round((parseDateLocal(to).getTime() - parseDateLocal(from).getTime()) / (7 * 86400000)));
+  const prevTo = addDays(from, -1);
+  const prevFrom = addDays(from, -weeks * 7);
+  const per = range === '1w' ? 'this week' : 'per week';
+
+  // Volume per muscle group over the window
   const { data: volumeThis, isLoading: volThisLoading } = useQuery({
-    queryKey: ['workout-volume', weekStart, weekEnd],
-    queryFn: () => apiFetch<VolumeResponse>(`/workouts/volume?from=${weekStart}&to=${weekEnd}`),
+    queryKey: ['workout-volume', from, to],
+    queryFn: () => apiFetch<VolumeResponse>(`/workouts/volume?from=${from}&to=${to}`),
+    // Keep the last window on screen while the next loads — no spinner flash.
+    placeholderData: (prev) => prev,
   });
 
-  // Last week's volume for comparison
+  // The window before, for comparison
   const { data: volumePrev, isLoading: volPrevLoading } = useQuery({
-    queryKey: ['workout-volume', prevWeekStart, prevWeekEnd],
-    queryFn: () => apiFetch<VolumeResponse>(`/workouts/volume?from=${prevWeekStart}&to=${prevWeekEnd}`),
+    queryKey: ['workout-volume', prevFrom, prevTo],
+    queryFn: () => apiFetch<VolumeResponse>(`/workouts/volume?from=${prevFrom}&to=${prevTo}`),
+    // Keep the last window on screen while the next loads — no spinner flash.
+    placeholderData: (prev) => prev,
   });
 
   // Active training goal for targets
@@ -216,11 +245,12 @@ export default function TrendsPage() {
 
   // This week workout count
   const { data: workoutsThisWeek, isLoading: workoutsLoading } = useQuery({
-    queryKey: ['workouts', weekStart, weekEnd],
+    queryKey: ['workouts', from, to, 'overview'],
     queryFn: () =>
       apiFetch<{ data: Array<{ completedAt?: string | null }> }>(
-        `/workouts?from=${weekStart}&to=${weekEnd}&limit=20`,
+        `/workouts?from=${from}&to=${to}&limit=100`,
       ),
+    placeholderData: (prev) => prev,
   });
 
   // Measurement data (last 30 days)
@@ -241,8 +271,13 @@ export default function TrendsPage() {
   const isImperial = settingsData?.data?.preferredUnits === 'IMPERIAL';
   const isLoading = volThisLoading || volPrevLoading || workoutsLoading || (tab === 'measurements' && measureLoading);
 
-  const thisVol = (volumeThis?.data?.volumeByMuscle ?? {}) as Record<string, number>;
-  const prevVol = (volumePrev?.data?.volumeByMuscle ?? {}) as Record<string, number>;
+  const thisTotalVol = (volumeThis?.data?.volumeByMuscle ?? {}) as Record<string, number>;
+  const prevTotalVol = (volumePrev?.data?.volumeByMuscle ?? {}) as Record<string, number>;
+  const avg = (v: Record<string, number>) =>
+    Object.fromEntries(Object.entries(v).map(([k, n]) => [k, Math.round((n / weeks) * 10) / 10]));
+  // Per-week averages for the bars; totals for the tiles.
+  const thisVol = avg(thisTotalVol);
+  const prevVol = avg(prevTotalVol);
   const weeklySetTargets = (goalData?.data?.volumeTargets as any)?.weeklySetTargets as Record<string, number> | undefined;
   // Finished sessions only, matching the dashboard ring and the recap. The AI
   // planner writes next week as real workouts, so a raw count reported five
@@ -251,8 +286,8 @@ export default function TrendsPage() {
   const workoutsCount =
     (workoutsThisWeek?.data ?? []).filter((w) => w.completedAt).length;
 
-  const totalSetsThis = Object.values(thisVol).reduce((a, b) => a + b, 0);
-  const totalSetsPrev = Object.values(prevVol).reduce((a, b) => a + b, 0);
+  const totalSetsThis = Object.values(thisTotalVol).reduce((a, b) => a + b, 0);
+  const totalSetsPrev = Object.values(prevTotalVol).reduce((a, b) => a + b, 0);
   const setsChange = totalSetsThis - totalSetsPrev;
 
   // The always-shown rows, plus anything actually trained this week or carrying
@@ -326,65 +361,51 @@ export default function TrendsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-xs font-medium text-indigo-600 dark:text-indigo-400 uppercase tracking-wide mb-0.5">
-          TRENDS
-        </p>
-        <h1 className="text-2xl font-bold tracking-tight">Trends</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Track your progress over time</p>
-      </div>
-
-      {/* Tab bar */}
-      <div className="flex rounded-lg bg-gray-100 dark:bg-gray-800 p-1" data-tutorial="trends-tabs">
-        {([
-          { key: 'training' as const, label: 'Training', icon: TrendingUp },
-          { key: 'measurements' as const, label: 'Body', icon: Ruler },
-        ]).map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            onClick={() => setTab(key)}
-            className={`flex-1 flex items-center justify-center gap-1.5 rounded-md py-2 px-3 text-xs font-medium transition-colors ${
-              tab === key
-                ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-700 dark:text-gray-100'
-                : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
-            }`}
-          >
-            <Icon className="h-3.5 w-3.5" />
-            {label}
-          </button>
-        ))}
-      </div>
-
       {/* ── Training tab ── */}
       {tab === 'training' && (
         <div className="space-y-6">
+          <Segmented
+            ariaLabel="Time range"
+            value={range}
+            onChange={(v) => setRange(v)}
+            options={[
+              { value: '1w' as const, label: 'Week' },
+              { value: '4w' as const, label: '4 wk' },
+              { value: '12w' as const, label: '12 wk' },
+              ...(program?.startDate ? [{ value: 'program' as const, label: 'Program' }] : []),
+              { value: 'year' as const, label: 'Year' },
+            ]}
+          />
           <div className="grid grid-cols-3 gap-3">
             <Card className="py-3 px-3">
               <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">Total sets</p>
               <p className="text-lg font-bold text-gray-900 dark:text-gray-100">{totalSetsThis}</p>
               <p className={`text-[10px] mt-0.5 ${setsChange >= 0 ? 'text-indigo-500' : 'text-gray-400'}`}>
                 {totalSetsPrev > 0
-                  ? `${setsChange >= 0 ? '+' : ''}${setsChange} vs last week`
-                  : 'This week'}
+                  ? `${setsChange >= 0 ? '+' : ''}${setsChange} vs ${range === '1w' ? 'last week' : 'previous'}`
+                  : range === '1w' ? 'This week' : `${weeks} weeks`}
               </p>
             </Card>
             <Card className="py-3 px-3">
               <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">Workouts</p>
               <p className="text-lg font-bold text-gray-900 dark:text-gray-100">{workoutsCount}</p>
-              <p className="text-[10px] text-gray-400 mt-0.5">this week</p>
+              <p className="text-[10px] text-gray-400 mt-0.5">{range === '1w' ? 'this week' : `${weeks} weeks`}</p>
             </Card>
             <Card className="py-3 px-3">
               <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">Muscles hit</p>
               <p className="text-lg font-bold text-gray-900 dark:text-gray-100">
                 {Object.keys(thisVol).filter((m) => (thisVol[m] ?? 0) > 0).length}
               </p>
-              <p className="text-[10px] text-gray-400 mt-0.5">this week</p>
+              <p className="text-[10px] text-gray-400 mt-0.5">{range === '1w' ? 'this week' : `${weeks} weeks`}</p>
             </Card>
           </div>
 
           {/* Volume by muscle group */}
           <Card>
-            <p className="text-sm font-semibold mb-4">Volume by Muscle Group</p>
+            <p className="text-sm font-semibold">Sets by muscle group</p>
+            <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+              {range === '1w' ? 'This week' : 'Average per week'}{weeklySetTargets ? ', against your weekly target' : ''}
+            </p>
             <div className="space-y-2">
               {chartMuscles.map((muscle) => {
                 const sets = thisVol[muscle] ?? 0;
@@ -396,14 +417,19 @@ export default function TrendsPage() {
                   <div key={muscle} className="flex items-center gap-3">
                     <div className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: color }} />
                     <span className="text-xs w-20 shrink-0">{MUSCLE_GROUP_LABELS[muscle]}</span>
-                    <div className="flex-1 h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+                    <div className="relative flex-1 h-2 bg-gray-100 dark:bg-white/[0.06] rounded-full overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all"
                         style={{ width: `${pct}%`, backgroundColor: color }}
                       />
+                      {/* The target as a tick on the track. */}
+                      {target ? (
+                        <span aria-hidden className="absolute top-0 h-full w-0.5 bg-gray-900/40 dark:bg-white/50"
+                          style={{ left: `${Math.min((target / maxSets) * 100, 100)}%` }} />
+                      ) : null}
                     </div>
                     <span className="text-xs text-gray-500 shrink-0 w-20 text-right">
-                      {sets} sets{target ? `/${target}` : ''}
+                      {sets}{target ? ` / ${target}` : ''} {per === 'this week' ? 'sets' : '/wk'}
                     </span>
                   </div>
                 );
@@ -420,7 +446,7 @@ export default function TrendsPage() {
             <Card className="py-3 px-3">
               <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">Current weight</p>
               <p className="text-lg font-bold text-gray-900 dark:text-gray-100">
-                {latestWeight != null ? `${latestWeight.toFixed(1)}` : '—'}
+                {latestWeight != null ? `${Math.round(latestWeight * 10) / 10}` : '—'}
               </p>
               <p className="text-[10px] text-gray-400 mt-0.5">
                 {latestWeight != null ? (isImperial ? 'lbs' : 'kg') : 'No data'}
@@ -429,7 +455,7 @@ export default function TrendsPage() {
             <Card className="py-3 px-3">
               <p className="text-[10px] text-gray-500 dark:text-gray-400 mb-1">30d change</p>
               <p className={`text-lg font-bold ${weightChange != null ? (weightChange <= 0 ? 'text-indigo-500' : 'text-red-400') : 'text-gray-900 dark:text-gray-100'}`}>
-                {weightChange != null ? `${weightChange > 0 ? '+' : ''}${weightChange.toFixed(1)}` : '—'}
+                {weightChange != null ? `${weightChange > 0 ? '+' : ''}${Math.round(weightChange * 10) / 10}` : '—'}
               </p>
               <p className="text-[10px] text-gray-400 mt-0.5">
                 {weightChange != null ? (isImperial ? 'lbs' : 'kg') : 'No data'}

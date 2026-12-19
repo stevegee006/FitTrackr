@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { Card } from '@/components/ui/Card';
@@ -84,7 +86,7 @@ function CreateExerciseModal({ onClose }: { onClose: () => void }) {
       <div className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 shadow-xl p-6 space-y-5">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">New Exercise</h2>
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
@@ -193,20 +195,21 @@ export default function ExercisesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Exercise Library</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Browse and filter exercises</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowCreateModal(true)}
-          className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 transition-colors shrink-0"
-        >
-          <Plus className="h-4 w-4" />
-          New Exercise
-        </button>
-      </div>
+      <PageHeader
+        title="Exercise library"
+        subtitle="Tap an exercise for its history and records"
+        back="/plan"
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="flex items-center gap-1.5 rounded-full bg-indigo-500 px-3.5 py-2 text-sm font-semibold text-white shrink-0"
+          >
+            <Plus className="h-4 w-4" aria-hidden />
+            New
+          </button>
+        }
+      />
 
       {showCreateModal && <CreateExerciseModal onClose={() => setShowCreateModal(false)} />}
 
@@ -244,12 +247,12 @@ export default function ExercisesPage() {
       {isLoading ? (
         <div className="flex justify-center py-8"><Spinner /></div>
       ) : (
-        <div className="divide-y divide-gray-100 dark:divide-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+        <div className="divide-y divide-gray-200/80 overflow-hidden rounded-[20px] border border-gray-200/70 bg-white dark:divide-white/[0.06] dark:border-white/[0.07] dark:bg-gray-900">
           {exercises.length === 0 ? (
             <div className="py-10 text-center text-sm text-gray-500">No exercises found.</div>
           ) : (
             exercises.map((ex) => (
-              <div key={ex.id} className="flex items-center gap-3 px-4 py-3">
+              <Link key={ex.id} href={`/exercises/${ex.id}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]">
                 <div
                   className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
                   style={{ backgroundColor: MUSCLE_GROUP_COLORS[ex.primaryMuscle] + '20' }}
@@ -266,7 +269,8 @@ export default function ExercisesPage() {
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 shrink-0">
                   {ex.equipment.toLowerCase().replace('_', ' ')}
                 </span>
-              </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden />
+              </Link>
             ))
           )}
         </div>

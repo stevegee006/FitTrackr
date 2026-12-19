@@ -1,9 +1,13 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import { setCountLabel } from '@/lib/units';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
+import { copyWorkout } from '@/lib/start-workout';
 import { Card } from '@/components/ui/Card';
+import { Sheet } from '@/components/ui/Sheet';
 import { Spinner } from '@/components/ui/Spinner';
 import { WORKOUT_TYPE_LABELS, WORKOUT_TYPE_COLORS, MUSCLE_GROUP_LABELS } from '@fittrackr/shared';
 import type { Workout, WorkoutType, Exercise, MuscleGroup } from '@fittrackr/shared';
@@ -11,7 +15,7 @@ import { todayString, parseDateLocal, formatDate, formatDuration, formatDistance
 import { inferExerciseDetails } from '@/lib/infer-exercise';
 import { WorkoutTypeIcon } from '@/components/workout/WorkoutTypeIcon';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Dumbbell, Clock, Sparkles, Camera, X, Check, ImageIcon, Plus, Trash2, BarChart3, HeartPulse, Route, CalendarDays, Copy as CopyIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Dumbbell, Clock, Sparkles, Camera, X, Check, ImageIcon, Plus, Trash2, BarChart3, HeartPulse, Route, CalendarDays, Copy as CopyIcon, MoreHorizontal } from 'lucide-react';
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -50,6 +54,8 @@ interface AiWorkout {
 }
 
 
+const menuRow = 'flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-[15px] font-medium hover:bg-black/5 dark:hover:bg-white/[0.06]';
+
 export default function WorkoutsPage() {
   const queryClient = useQueryClient();
   const today = todayString();
@@ -62,6 +68,15 @@ export default function WorkoutsPage() {
   // AI flow state
   type FlowMode = null | 'ai-generate' | 'import';
   const [flowMode, setFlowMode] = useState<FlowMode>(null);
+  // The Start sheet's "AI generate" and "Import screenshot" land here with
+  // ?mode=ai|import, opening the flow for today.
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  useEffect(() => {
+    const mode = searchParams.get('mode');
+    if (mode === 'ai') setFlowMode('ai-generate');
+    else if (mode === 'import') setFlowMode('import');
+  }, [searchParams]);
   const [aiForm, setAiForm] = useState({ workoutType: '' as WorkoutType | '', preferences: '' });
   const [aiPreview, setAiPreview] = useState<AiWorkout | null>(null);
   const [aiError, setAiError] = useState('');
@@ -70,6 +85,8 @@ export default function WorkoutsPage() {
   // The workout being rescheduled, plus the date picked for it. Held as the
   // whole workout rather than an id so the modal can name it.
   const [moveWorkout, setMoveWorkout] = useState<Workout | null>(null);
+  /** The day card whose ••• sheet is open. */
+  const [menuFor, setMenuFor] = useState<Workout | null>(null);
   const [moveDate, setMoveDate] = useState<string>('');
   // Move and copy share one modal — same picker, same quick chips, one verb
   // apart. Two near-identical modals would drift.
@@ -156,68 +173,8 @@ export default function WorkoutsPage() {
    * program flow already does this; worth replacing in both places at once.
    */
   const copyWorkoutMutation = useMutation({
-    mutationFn: async ({ id, logDate }: { id: string; logDate: string }) => {
-      // Read the source in full rather than trusting the list payload, which
-      // carries only what the cards render.
-      const src = await apiFetch<{ data: Workout }>(`/workouts/${id}`);
-      const w = src.data;
-
-      const created = await apiFetch<{ data: { id: string } }>('/workouts', {
-        method: 'POST',
-        body: JSON.stringify({
-          logDate,
-          workoutType: w.workoutType,
-          name: w.name ?? undefined,
-          notes: w.notes ?? undefined,
-          // Deliberately NOT copied: programId/programWeek/programDay. A copy
-          // is the athlete's own session, and inheriting the link would count
-          // it twice against program adherence.
-        }),
-      });
-      const newId = created.data.id;
-
-      // Superset group ids are uuids scoped to one workout. Reusing them would
-      // leave two workouts sharing a grouping key, so each group is remapped.
-      const groupMap = new Map<string, string>();
-      const sets = [...(w.sets ?? [])].sort((a, b) => a.setNumber - b.setNumber);
-
-      for (const s of sets) {
-        let supersetGroupId: string | null = null;
-        if (s.supersetGroupId) {
-          if (!groupMap.has(s.supersetGroupId)) {
-            groupMap.set(s.supersetGroupId, crypto.randomUUID());
-          }
-          supersetGroupId = groupMap.get(s.supersetGroupId)!;
-        }
-        await apiFetch(`/workouts/${newId}/sets`, {
-          method: 'POST',
-          body: JSON.stringify({
-            exerciseId: s.exerciseId,
-            setNumber: s.setNumber,
-            reps: s.reps ?? null,
-            weightKg: s.weightKg ?? null,
-            bodyweightKg: s.bodyweightKg ?? null,
-            durationSec: s.durationSec ?? null,
-            distanceM: s.distanceM ?? null,
-            rpe: s.rpe ?? null,
-            isWarmup: s.isWarmup,
-            isCompleted: false,
-            supersetGroupId,
-            notes: s.notes ?? null,
-          }),
-        });
-      }
-
-      // Order is a property of the workout, not of its sets, so it has to be
-      // sent separately or the copy comes out in insertion order.
-      if (Array.isArray(w.exerciseOrder) && w.exerciseOrder.length > 0) {
-        await apiFetch(`/workouts/${newId}/exercise-order`, {
-          method: 'PATCH',
-          body: JSON.stringify({ exerciseOrder: w.exerciseOrder }),
-        });
-      }
-      return { id: newId };
-    },
+    // Shared with the Start sheet's "repeat last" — see lib/start-workout.
+    mutationFn: ({ id, logDate }: { id: string; logDate: string }) => copyWorkout(id, logDate),
     onSuccess: (_res, { logDate }) => {
       queryClient.invalidateQueries({ queryKey: ['workouts'] });
       queryClient.invalidateQueries({ queryKey: ['workouts-range'] });
@@ -600,20 +557,15 @@ export default function WorkoutsPage() {
       );
     })()}
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Workouts</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Track your training sessions</p>
-      </div>
-
       {/* Calendar */}
       <Card className="p-3">
         <div className="flex items-center justify-between mb-3">
-          <button type="button" onClick={() => setMonthOffset((m) => m - 1)}
+          <button aria-label="Previous" type="button" onClick={() => setMonthOffset((m) => m - 1)}
             className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
             <ChevronLeft className="h-4 w-4" />
           </button>
           <span className="text-sm font-semibold">{monthLabel}</span>
-          <button type="button" onClick={() => setMonthOffset((m) => Math.min(m + 1, 0))} disabled={monthOffset === 0}
+          <button aria-label="Next" type="button" onClick={() => setMonthOffset((m) => Math.min(m + 1, 0))} disabled={monthOffset === 0}
             className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30">
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -698,7 +650,7 @@ export default function WorkoutsPage() {
           <div className="space-y-2">
             {selectedWorkouts.map((w) => {
               const color = WORKOUT_TYPE_COLORS[w.workoutType] ?? '#6b7280';
-              const setCount = (w.sets ?? []).filter((s: any) => !s.isWarmup).length;
+              const setLabel = setCountLabel(w.sets as any, !!w.completedAt);
               // Only a session still to be done can be rescheduled. A finished
               // one is history, and a HealthKit import is a recording with a
               // real timestamp — moving either would be rewriting what
@@ -719,10 +671,7 @@ export default function WorkoutsPage() {
                           or the move button (still planned), then copy. The
                           first two share a slot because they are exclusive;
                           copy needs one of its own. */}
-                      <div className={`flex-1 px-3 py-2.5 min-w-0 ${
-                        canCopy && (w.completedAt || canMove) ? 'pr-24'
-                          : (w.completedAt || canMove || canCopy) ? 'pr-16' : 'pr-10'
-                      }`}>
+                      <div className="flex-1 px-3 py-2.5 min-w-0 pr-12">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-sm font-semibold truncate">{w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}</p>
                           <span className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0"
@@ -739,9 +688,9 @@ export default function WorkoutsPage() {
                               <HeartPulse className="h-3 w-3" />Health
                             </span>
                           )}
-                          {setCount > 0 && (
+                          {setLabel && (
                             <span className="inline-flex items-center gap-1 text-xs text-gray-500">
-                              <Dumbbell className="h-3 w-3" />{setCount} sets
+                              <Dumbbell className="h-3 w-3" />{setLabel}
                             </span>
                           )}
                           {formatDistance(w.distanceM, preferredUnits) && (
@@ -764,61 +713,42 @@ export default function WorkoutsPage() {
                       </div>
                     </Card>
                   </Link>
-                  {/* Straight to the recap for a session already finished. A
-                      SIBLING of the card's Link, not nested inside it — nested
-                      anchors are invalid and the inner one is ignored. */}
-                  {w.completedAt && (
-                    <Link
-                      href={`/workouts/${w.id}/summary`}
-                      className="absolute right-10 top-1/2 -translate-y-1/2 p-2 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 transition-colors"
-                      title="Workout summary"
-                      aria-label="Workout summary"
-                    >
-                      <BarChart3 className="h-4 w-4" />
-                    </Link>
-                  )}
-                  {/* Reschedule. Occupies the same slot as the summary link,
-                      which is safe because the two conditions are exclusive. */}
-                  {canMove && (
-                    <button
-                      type="button"
-                      onClick={(e) => { e.preventDefault(); setMoveMode('move'); setMoveWorkout(w); setMoveDate(String(w.logDate).split('T')[0]); }}
-                      className="absolute right-10 top-1/2 -translate-y-1/2 p-2 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 transition-colors"
-                      title="Move to another day"
-                      aria-label="Move to another day"
-                    >
-                      <CalendarDays className="h-4 w-4" />
-                    </button>
-                  )}
-                  {/* Copy. Its own slot, since unlike move it coexists with the
-                      summary link on a finished session. Defaults the picker to
-                      tomorrow rather than today — copying onto the same day is
-                      allowed but is rarely what is meant. */}
-                  {canCopy && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setMoveMode('copy');
-                        setMoveWorkout(w);
-                        setMoveDate(shiftDate(String(w.logDate).split('T')[0], 1));
-                      }}
-                      className="absolute right-[4.5rem] top-1/2 -translate-y-1/2 p-2 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/20 transition-colors"
-                      title="Copy to another day"
-                      aria-label="Copy to another day"
-                    >
-                      <CopyIcon className="h-4 w-4" />
-                    </button>
-                  )}
-                  {/* Delete button — always visible on mobile, hover on desktop */}
+                  {/* One visible ••• menu. The summary, move, copy and delete
+                      buttons used to sit over the card as four bare icons, and
+                      on a desktop delete only appeared on hover. */}
                   <button
                     type="button"
-                    onClick={(e) => { e.preventDefault(); setConfirmDeleteId(w.id); }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors sm:opacity-0 sm:group-hover:opacity-100"
-                    title="Delete workout"
+                    onClick={(e) => { e.preventDefault(); setMenuFor(w); }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-2 text-gray-500 hover:bg-black/5 dark:hover:bg-white/10"
+                    aria-label={`Options for ${w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}`}
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <MoreHorizontal className="h-4 w-4" />
                   </button>
+                  <Sheet open={menuFor?.id === w.id} onClose={() => setMenuFor(null)} title={w.name ?? WORKOUT_TYPE_LABELS[w.workoutType]}>
+                    <div className="space-y-1 pb-2">
+                      {w.completedAt && (
+                        <Link href={`/workouts/${w.id}/summary`} className={menuRow}>
+                          <BarChart3 className="h-4 w-4 text-gray-500" aria-hidden /> Summary
+                        </Link>
+                      )}
+                      {canMove && (
+                        <button type="button" className={menuRow}
+                          onClick={() => { setMenuFor(null); setMoveMode('move'); setMoveWorkout(w); setMoveDate(String(w.logDate).split('T')[0]); }}>
+                          <CalendarDays className="h-4 w-4 text-gray-500" aria-hidden /> Move to another day
+                        </button>
+                      )}
+                      {canCopy && (
+                        <button type="button" className={menuRow}
+                          onClick={() => { setMenuFor(null); setMoveMode('copy'); setMoveWorkout(w); setMoveDate(shiftDate(String(w.logDate).split('T')[0], 1)); }}>
+                          <CopyIcon className="h-4 w-4 text-gray-500" aria-hidden /> Copy to another day
+                        </button>
+                      )}
+                      <button type="button" className={`${menuRow} text-rose-600 dark:text-alert`}
+                        onClick={() => { setMenuFor(null); setConfirmDeleteId(w.id); }}>
+                        <Trash2 className="h-4 w-4" aria-hidden /> Delete
+                      </button>
+                    </div>
+                  </Sheet>
                 </div>
               );
             })}
@@ -842,8 +772,9 @@ export default function WorkoutsPage() {
             <div className="grid grid-cols-4 gap-2">
               {(['PUSH', 'PULL', 'LEGS', 'FULL_BODY'] as WorkoutType[]).map((type) => (
                 <button key={type} type="button"
-                  onClick={() => createMutation.mutate({ workoutType: type, logDate: selectedDate })}
-                  disabled={createMutation.isPending}
+                  // A draft: nothing is saved until Start (browsing used to leave
+                  // empty workouts behind).
+                  onClick={() => router.push(`/workouts/new?type=${type}&date=${selectedDate}`)}
                   className="flex flex-col items-center gap-1 p-2 rounded-xl bg-gray-50 dark:bg-gray-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 transition-all active:scale-95">
                   {/* Coloured by workout type, which the emoji could not be. */}
                   <WorkoutTypeIcon type={type} className="h-5 w-5"
@@ -856,8 +787,9 @@ export default function WorkoutsPage() {
             <div className="grid grid-cols-4 gap-2">
               {(['UPPER', 'LOWER', 'CARDIO', 'CUSTOM'] as WorkoutType[]).map((type) => (
                 <button key={type} type="button"
-                  onClick={() => createMutation.mutate({ workoutType: type, logDate: selectedDate })}
-                  disabled={createMutation.isPending}
+                  // A draft: nothing is saved until Start (browsing used to leave
+                  // empty workouts behind).
+                  onClick={() => router.push(`/workouts/new?type=${type}&date=${selectedDate}`)}
                   className="flex flex-col items-center gap-1 p-2 rounded-xl bg-gray-50 dark:bg-gray-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 transition-all active:scale-95">
                   <WorkoutTypeIcon type={type} className="h-5 w-5"
                     style={{ color: WORKOUT_TYPE_COLORS[type] }} />
@@ -884,22 +816,13 @@ export default function WorkoutsPage() {
       </div>
 
       {/* ── AI Generate / Import panel ── */}
-      {flowMode && (
-        <Card className="space-y-4">
-          {/* Header */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              {flowMode === 'ai-generate'
-                ? <Sparkles className="h-4 w-4 text-indigo-500" />
-                : <Camera className="h-4 w-4 text-purple-500" />}
-              <p className="text-sm font-semibold">
-                {flowMode === 'ai-generate' ? 'AI Generate Workout' : 'Import from Screenshot'}
-              </p>
-            </div>
-            <button type="button" onClick={closeFlow} className="p-1 text-gray-400 hover:text-gray-600">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+      {/* ── AI Generate / Import — a sheet, so it opens where you are rather than below the fold ── */}
+      <Sheet
+        open={flowMode != null}
+        onClose={closeFlow}
+        title={flowMode === 'ai-generate' ? 'AI generate a workout' : 'Import from a screenshot'}
+      >
+        <div className="space-y-4">
 
           {/* AI Generate form */}
           {flowMode === 'ai-generate' && !aiPreview && (
@@ -959,7 +882,7 @@ export default function WorkoutsPage() {
                     <div key={idx} className="relative rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 aspect-video">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={img} alt={`Screenshot ${idx + 1}`} className="w-full h-full object-cover" />
-                      <button type="button" onClick={() => removeImportImage(idx)}
+                      <button aria-label="Close" type="button" onClick={() => removeImportImage(idx)}
                         className="absolute top-1 right-1 p-0.5 rounded-full bg-black/60 text-white hover:bg-black/80">
                         <X className="h-3 w-3" />
                       </button>
@@ -1046,8 +969,8 @@ export default function WorkoutsPage() {
               </button>
             </div>
           )}
-        </Card>
-      )}
+        </div>
+      </Sheet>
     </div>
     </>
   );

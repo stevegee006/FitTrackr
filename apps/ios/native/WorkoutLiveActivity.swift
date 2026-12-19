@@ -23,9 +23,24 @@ import ActivityKit
  Add this file to the WIDGET EXTENSION target only.
  */
 
-// The app's own accents.
-private let accent = Color(red: 0.39, green: 0.40, blue: 0.95)   // indigo #6366f1
-private let restTint = Color(red: 0.96, green: 0.62, blue: 0.04) // amber #f59e0b
+/*
+ The redesign's palette ("Liquid Glass"), defined once for the widget target.
+ A Live Activity cannot use `glassEffect` in any useful way — the system draws
+ the card — so this surface takes the colours only: an ink background, paper
+ text, the one accent for the rest countdown and its progress, and green
+ strictly for completed sets.
+ */
+/// The one accent: the rest countdown, its progress, the keyline.
+private let accent = Color(red: 110 / 255, green: 115 / 255, blue: 245 / 255) // #6E73F5
+/// Rest is the timer, and the timer is the accent — as on the phone. Kept as
+/// its own name so the two can be split again without touching every call.
+private let restTint = accent
+/// Background ink, painted behind the Lock Screen presentation.
+private let ink = Color(red: 7 / 255, green: 10 / 255, blue: 20 / 255)           // #070A14
+/// Primary text on ink.
+private let paper = Color(red: 238 / 255, green: 241 / 255, blue: 250 / 255)     // #EEF1FA
+/// Completed sets — and nothing else.
+private let done = Color(red: 74 / 255, green: 222 / 255, blue: 159 / 255)       // #4ADE9F
 
 /**
  What to draw, given that a rest may have quietly expired.
@@ -45,9 +60,10 @@ struct WorkoutLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
             LockScreenView(context: context)
-                // Painted rather than translucent, to match the app's dark chrome.
-                .activityBackgroundTint(Color.black.opacity(0.55))
-                .activitySystemActionForegroundColor(.white)
+                // Painted ink rather than translucent, to match the app's
+                // background — and so paper text reads the same in light mode.
+                .activityBackgroundTint(ink)
+                .activitySystemActionForegroundColor(paper)
 
         } dynamicIsland: { context in
             let state = rendered(context)
@@ -134,7 +150,9 @@ private struct PrimaryTimer: View {
                 Text(timerInterval: state.elapsedInterval,
                      pauseTime: state.pausedAt,
                      countsDown: false)
-                    .foregroundStyle(state.pausedAt == nil ? accent : .secondary)
+                    // Session time in paper; the accent belongs to rest.
+                    // Paused drops to the palette's ~60% secondary paper.
+                    .foregroundStyle(state.pausedAt == nil ? paper : paper.opacity(0.6))
             }
         }
         .font(.system(size: size, weight: .bold, design: .rounded))
@@ -151,8 +169,9 @@ private struct SetsBar: View {
         let fraction = state.setsTotal > 0
             ? Double(state.setsDone) / Double(state.setsTotal)
             : 0
+        // Completed sets are the one place green is used.
         ProgressView(value: min(max(fraction, 0), 1))
-            .tint(accent)
+            .tint(done)
     }
 }
 
@@ -221,6 +240,8 @@ private struct LockScreenView: View {
             }
         }
         .padding()
+        // Paper as the base, so `.secondary` derives from it.
+        .foregroundStyle(paper)
     }
 }
 
@@ -257,5 +278,6 @@ private struct WatchView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
+        .foregroundStyle(paper)
     }
 }

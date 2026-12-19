@@ -195,7 +195,7 @@ export function ExerciseSearchForm({ onSelect, placeholder = 'Search exercisesâ€
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold">New Exercise</p>
-            <button
+            <button aria-label="Close"
               type="button"
               onClick={() => setShowCreate(false)}
               className="p-1 text-gray-400 hover:text-gray-600"

@@ -144,3 +144,32 @@ export function earnedBadge(weeks: number): StreakBadge | null {
 export function nextBadge(weeks: number): StreakBadge | null {
   return STREAK_BADGES.find((b) => weeks < b.weeks) ?? null;
 }
+
+/**
+ * The longest run of consecutive weeks that met the goal, within `maxWeeks`.
+ * Shown on Today as "10-wk best" when the current streak is zero — a lapsed
+ * streak is still a record worth seeing, and "0 weeks" alone is a nag.
+ */
+export function bestWeeklyStreak(
+  workoutDates: Iterable<string>,
+  today: string,
+  goal: number,
+  maxWeeks = 52,
+): number {
+  const target = Math.min(Math.max(Math.round(goal) || 1, 1), 7);
+  const daysPerWeek = new Map<string, Set<string>>();
+  for (const d of workoutDates) {
+    const wk = weekStart(d);
+    if (!daysPerWeek.has(wk)) daysPerWeek.set(wk, new Set());
+    daysPerWeek.get(wk)!.add(d);
+  }
+  let best = 0;
+  let run = 0;
+  let wk = weeksBefore(weekStart(today), maxWeeks);
+  for (let i = 0; i <= maxWeeks; i++) {
+    if ((daysPerWeek.get(wk)?.size ?? 0) >= target) best = Math.max(best, ++run);
+    else if (i < maxWeeks) run = 0; // the current week can extend a run but not break one
+    wk = weeksBefore(wk, -1);
+  }
+  return best;
+}

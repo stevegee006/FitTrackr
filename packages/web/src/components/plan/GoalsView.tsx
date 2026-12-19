@@ -1,6 +1,8 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useProfileDefaults } from '@/lib/use-profile-defaults';
 import { useState } from 'react';
 import { apiFetch } from '@/lib/api-client';
 import { Card } from '@/components/ui/Card';
@@ -18,6 +20,12 @@ export default function TrainingGoalsPage() {
     weeklyFrequency: 4,
     experienceLevel: 'INTERMEDIATE',
   });
+
+  const fromProfile = useProfileDefaults(({ goal, days }) => setForm((f) => ({
+    ...f,
+    ...(goal && { primaryGoal: goal }),
+    ...(days && { weeklyFrequency: days }),
+  })));
 
   const { data, isLoading } = useQuery({
     queryKey: ['training-goals'],
@@ -65,10 +73,7 @@ export default function TrainingGoalsPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Training Goals</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Weekly volume targets per muscle group</p>
-        </div>
+        <p className="text-sm text-gray-500 dark:text-gray-400">Weekly sets per muscle group</p>
         {/* Tutorial target: the form it opens is rendered only after this is
             clicked, so a tour pointing at the form had nothing to highlight. */}
         <Button onClick={() => setShowGenerator(true)} className="gap-1.5" data-tutorial="training-goal-generator">

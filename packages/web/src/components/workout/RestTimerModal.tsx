@@ -1,8 +1,8 @@
 'use client';
 
-import { Card } from '@/components/ui/Card';
 import { SkipForward, ChevronDown } from 'lucide-react';
 import { REST_PRESETS } from '@/lib/rest';
+import { Sheet } from '@/components/ui/Sheet';
 import { useRestTimer, useRestTick } from '@/providers/RestTimerProvider';
 
 /**
@@ -33,8 +33,8 @@ export function RestTimerModal() {
   const progress = total > 0 ? Math.min(1, remaining / total) : 0;
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 px-4">
-      <Card className="w-full max-w-sm space-y-5">
+    <Sheet open onClose={minimize} ariaLabel="Rest timer">
+      <div className="space-y-5 pb-2">
         <div className="flex items-center">
           {/* Minimise. The rest keeps running as a floating pill, so this is a
               way to go and look at something else mid-rest rather than a
@@ -61,12 +61,12 @@ export function RestTimerModal() {
               <circle
                 cx={size / 2} cy={size / 2} r={r} fill="none"
                 stroke="currentColor"
-                className="text-gray-200 dark:text-gray-700"
+                className="text-gray-200 dark:text-white/10"
                 strokeWidth={stroke}
               />
               <circle
                 cx={size / 2} cy={size / 2} r={r} fill="none"
-                stroke={done ? '#10b981' : '#6366f1'}
+                stroke={done ? 'var(--done)' : '#6e73f5'}
                 strokeWidth={stroke}
                 strokeDasharray={circ}
                 strokeDashoffset={circ * (1 - progress)}
@@ -90,14 +90,14 @@ export function RestTimerModal() {
             type="button"
             onClick={() => adjust(-10)}
             disabled={done}
-            className="flex-1 py-3 rounded-xl border border-gray-300 dark:border-gray-600 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-40"
+            className="glass flex-1 py-3 rounded-2xl text-sm font-semibold disabled:opacity-40"
           >
             −10s
           </button>
           <button
             type="button"
             onClick={stop}
-            className="flex-1 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors"
+            className="flex-1 py-3 rounded-2xl bg-gradient-to-b from-indigo-400 to-indigo-600 accent-glow text-white text-sm font-semibold flex items-center justify-center gap-1.5"
           >
             <SkipForward className="h-4 w-4" />
             Skip
@@ -106,7 +106,7 @@ export function RestTimerModal() {
             type="button"
             onClick={() => adjust(10)}
             disabled={done}
-            className="flex-1 py-3 rounded-xl border border-gray-300 dark:border-gray-600 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-40"
+            className="glass flex-1 py-3 rounded-2xl text-sm font-semibold disabled:opacity-40"
           >
             +10s
           </button>
@@ -118,17 +118,18 @@ export function RestTimerModal() {
               key={s}
               type="button"
               onClick={() => choosePreset(s)}
-              className={`text-xs px-2.5 py-1 rounded-full transition-colors ${
+              aria-pressed={total === s}
+              className={`text-xs px-3 py-1.5 rounded-full transition-colors ${
                 total === s
-                  ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-400'
-                  : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+                  ? 'bg-indigo-500 text-white font-semibold'
+                  : 'glass text-gray-600 dark:text-gray-300'
               }`}
             >
               {s >= 120 ? `${s / 60}min` : `${s}s`}
             </button>
           ))}
         </div>
-      </Card>
-    </div>
+      </div>
+    </Sheet>
   );
 }

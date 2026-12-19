@@ -1,15 +1,309 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Backdrop colour for the status-bar scrim (see the dashboard layout). Matches
-   the page background at the very top of the viewport so the scrim reads as
-   part of the page rather than a band laid over it. */
+/* ══════════════════════════════════════════════════════════════════════════
+   Liquid glass design system
+   ══════════════════════════════════════════════════════════════════════════
+
+   Four rules (FITTRACKR_UX_REDESIGN.md, slide "Design principles"):
+   one next action per screen; never block the set; one home per thing;
+   GLASS FOR CHROME, SOLID FOR DATA. Glass goes on the tab bar, the Start
+   button, hero cards, sheets, the rest bar and chips. Set rows, history
+   tables, the exercise list and PR tables stay solid — glass under dense
+   numbers costs legibility.
+
+   ── The palette retint ────────────────────────────────────────────────────
+   The app is ~17k lines of components written against Tailwind's `gray-*`
+   and `indigo-*` scales, thousands of class uses. Rather than rewrite every
+   one, the two scales are REDEFINED here: gray becomes a cool ink-tinted
+   ramp (gray-950 is the new ink background, gray-900 the solid surface),
+   and indigo is rebuilt around the single accent #6E73F5. Every existing
+   `dark:bg-gray-900` card and `bg-indigo-600` button moves to the new look
+   at once, and a component that has not been touched still matches.
+
+   Green (`emerald-*`) is NOT remapped — it is reserved for done/success, and
+   the places that used it as a button colour were changed by hand. */
+@theme {
+  --color-gray-50: #f6f7fc;
+  --color-gray-100: #eef1fa; /* paper */
+  --color-gray-200: #dde1ec;
+  --color-gray-300: #c0c5d4;
+  --color-gray-400: #9198ae;
+  --color-gray-500: #6b7289;
+  --color-gray-600: #4a5168;
+  --color-gray-700: #2a3047;
+  --color-gray-800: #181d30;
+  --color-gray-900: #0e1220; /* solid surface */
+  --color-gray-950: #070a14; /* ink */
+
+  --color-indigo-50: #eff0fe;
+  --color-indigo-100: #e1e3fd;
+  --color-indigo-200: #c7c9fb;
+  --color-indigo-300: #a6a9f8;
+  --color-indigo-400: #8c90f7;
+  --color-indigo-500: #6e73f5; /* accent */
+  --color-indigo-600: #5d61e8;
+  --color-indigo-700: #4b4ed0;
+  --color-indigo-800: #3d40a8;
+  --color-indigo-900: #353886;
+  --color-indigo-950: #1f2050;
+
+  --color-accent: #6e73f5;
+  --color-done: var(--done);
+  --color-warmup: var(--warmup);
+  --color-alert: var(--alert);
+  --color-ink: #070a14;
+  --color-paper: #eef1fa;
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-hairline: var(--hairline);
+
+  --radius-card: 24px;
+  --radius-control: 14px;
+
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 :root {
-  --scrim: #f9fafb;
+  /* Light: paper ground, frosted white glass. */
+  --bg-0: #eef1fa;
+  --mesh-1: rgba(110, 115, 245, 0.22);
+  --mesh-2: rgba(16, 185, 129, 0.14);
+  --mesh-3: rgba(236, 72, 153, 0.12);
+
+  --surface: #ffffff;
+  --surface-2: #f3f5fb;
+  --hairline: rgba(14, 18, 32, 0.08);
+
+  --glass-fill: rgba(255, 255, 255, 0.55);
+  --glass-fill-strong: rgba(255, 255, 255, 0.78);
+  --glass-stroke: rgba(255, 255, 255, 0.85);
+  --glass-highlight: rgba(255, 255, 255, 0.95);
+  --glass-shadow: 0 10px 40px -12px rgba(31, 32, 80, 0.25);
+  --glass-solid: #f8f9fd;
+
+  --accent-glow: rgba(110, 115, 245, 0.35);
+  --done: #10b981;
+  --warmup: #d98a14;
+  --alert: #e0496f;
+
+  /* Status-bar scrim (see the dashboard layout). */
+  --scrim: #eef1fa;
 }
+
 .dark {
-  --scrim: #030712;
+  /* Dark: ink ground, white-on-ink glass. The recipe from the deck: white fill
+     15% fading to 5%, blur 24 with saturate 180%, 1px white edge at 17%, a
+     bright 1px top highlight. */
+  --bg-0: #070a14;
+  --mesh-1: rgba(99, 102, 241, 0.3);
+  --mesh-2: rgba(16, 185, 129, 0.18);
+  --mesh-3: rgba(236, 72, 153, 0.15);
+
+  --surface: #0e1220;
+  --surface-2: #161b2e;
+  --hairline: rgba(255, 255, 255, 0.07);
+
+  --glass-fill: rgba(255, 255, 255, 0.05);
+  --glass-fill-strong: rgba(255, 255, 255, 0.13);
+  --glass-stroke: rgba(255, 255, 255, 0.17);
+  --glass-highlight: rgba(255, 255, 255, 0.28);
+  --glass-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.65);
+  --glass-solid: #121726;
+
+  --accent-glow: rgba(110, 115, 245, 0.45);
+  --done: #4ade9f;
+  --warmup: #f5b451;
+  --alert: #f47a9b;
+
+  --scrim: #070a14;
 }
+
+html {
+  background: var(--bg-0);
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
+/* ── Glass surfaces ──────────────────────────────────────────────────────── */
+
+@utility glass {
+  background: linear-gradient(180deg, var(--glass-fill-strong), var(--glass-fill));
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--glass-stroke);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.03),
+    var(--glass-shadow);
+}
+
+/* Glass for FIXED chrome (tab bar, rest bar, toasts).
+ *
+ * Handoff #56: on iOS Safari a position:fixed element that itself carries
+ * backdrop-filter detaches from the viewport during scroll and drifts up the
+ * page. So this utility never goes on the fixed element. The fixed wrapper
+ * stays filter-free with translateZ(0); this goes on a CHILD, and the blur is
+ * painted by a pseudo-element underneath the content.
+ *
+ * NOT YET VERIFIED ON A DEVICE. If the bar drifts again, the fallback is one
+ * line: replace the ::before background/backdrop-filter with
+ * `background: var(--glass-solid)`. Everything else keeps working. */
+@utility glass-chrome {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid var(--glass-stroke);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-shadow);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(180deg, var(--glass-fill-strong), var(--glass-fill));
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+  }
+}
+
+/* The solid counterpart, for dense data. Lifted off the ink, hairline edge. */
+@utility surface {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+}
+
+/* Accent with glow: primary buttons, the Start FAB. */
+@utility accent-glow {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 8px 28px -6px var(--accent-glow);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-chrome::before {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: var(--glass-solid) !important;
+  }
+}
+
+/* ── Ambient background ──────────────────────────────────────────────────────
+   Without something behind it, translucent glass on flat black just reads as
+   grey. Three large soft colour fields, drifting on a 60s loop. Radial
+   gradients rather than filter:blur — same look, a fraction of the paint cost,
+   and nothing here uses backdrop-filter on a fixed element (#56). */
+.ft-ambient {
+  position: fixed;
+  inset: 0;
+  /* -1, not 0: a positioned z-0 layer paints ABOVE in-flow content. Body has
+     no background of its own, so -1 sits between the html colour and the page. */
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--bg-0);
+}
+.ft-ambient > span {
+  position: absolute;
+  width: 90vmax;
+  height: 90vmax;
+  border-radius: 9999px;
+  will-change: transform;
+}
+.ft-ambient > span:nth-child(1) {
+  top: -45vmax;
+  left: -30vmax;
+  background: radial-gradient(closest-side, var(--mesh-1), transparent);
+  animation: ft-drift-1 60s ease-in-out infinite alternate;
+}
+.ft-ambient > span:nth-child(2) {
+  top: 10vh;
+  right: -50vmax;
+  background: radial-gradient(closest-side, var(--mesh-2), transparent);
+  animation: ft-drift-2 60s ease-in-out infinite alternate;
+}
+.ft-ambient > span:nth-child(3) {
+  bottom: -55vmax;
+  left: -10vmax;
+  background: radial-gradient(closest-side, var(--mesh-3), transparent);
+  animation: ft-drift-3 60s ease-in-out infinite alternate;
+}
+@keyframes ft-drift-1 {
+  to { transform: translate(12vmax, 8vmax) scale(1.1); }
+}
+@keyframes ft-drift-2 {
+  to { transform: translate(-14vmax, 10vmax) scale(0.95); }
+}
+@keyframes ft-drift-3 {
+  to { transform: translate(10vmax, -12vmax) scale(1.08); }
+}
+
+/* ── Motion ──────────────────────────────────────────────────────────────── */
+
+@keyframes ft-sheet-in {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes ft-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ft-page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ft-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+@keyframes ft-breathe {
+  0%, 100% { box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 8px 28px -6px var(--accent-glow); }
+  50% { box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 8px 40px 0 var(--accent-glow); }
+}
+@keyframes ft-toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ft-shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+
+.ft-sheet-in { animation: ft-sheet-in 320ms var(--ease-spring) both; }
+.ft-fade-in { animation: ft-fade-in 200ms var(--ease-out-soft) both; }
+.ft-page-in { animation: ft-page-in 260ms var(--ease-out-soft) both; }
+.ft-pop { animation: ft-pop 260ms var(--ease-spring); }
+.ft-breathe { animation: ft-breathe 3.2s ease-in-out infinite; }
+.ft-toast-in { animation: ft-toast-in 240ms var(--ease-spring) both; }
+
+/* Skeleton placeholder, in place of full-page spinners. */
+.ft-skeleton {
+  border-radius: 16px;
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: ft-shimmer 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ft-ambient > span,
+  .ft-sheet-in,
+  .ft-fade-in,
+  .ft-page-in,
+  .ft-pop,
+  .ft-breathe,
+  .ft-toast-in,
+  .ft-skeleton {
+    animation: none !important;
+  }
+}
+
+/* ── Utilities kept from before the redesign ─────────────────────────────── */
 
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0.5rem);

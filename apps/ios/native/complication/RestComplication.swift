@@ -57,6 +57,13 @@ struct RestProvider: TimelineProvider {
 
 // MARK: - Views
 
+/// The redesign's one accent (#6E73F5), for the ring and the REST label.
+/// Defined here rather than shared: this target compiles only this file and
+/// `SharedRest.swift`. On tinted watch faces the system recolours it anyway;
+/// it shows as-is on full-colour faces. No Liquid Glass here — a complication
+/// is drawn by the face, not by us.
+private let ftAccent = Color(red: 110 / 255, green: 115 / 255, blue: 245 / 255)
+
 private struct RestComplicationView: View {
     @Environment(\.widgetFamily) private var family
     let entry: RestEntry
@@ -84,11 +91,12 @@ private struct RestComplicationView: View {
                         .minimumScaleFactor(0.5)
                 }
                 .progressViewStyle(.circular)
+                .tint(ftAccent)
             } else {
                 // Idle: the app glyph, so tapping the complication still opens
                 // FitTrackr. A blank complication reads as broken.
                 Image(systemName: "figure.strengthtraining.traditional")
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(ftAccent)
             }
         }
         .containerBackground(.clear, for: .widget)
@@ -129,7 +137,7 @@ private struct RestComplicationView: View {
             if let rest = entry.rest {
                 Text("REST")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.teal)
+                    .foregroundStyle(ftAccent)
 
                 Text(timerInterval: Date()...rest.endsAt, countsDown: true)
                     .font(.system(size: 26, weight: .bold, design: .rounded))

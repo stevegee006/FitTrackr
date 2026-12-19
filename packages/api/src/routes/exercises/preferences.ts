@@ -217,14 +217,16 @@ export default async function exercisePreferenceRoutes(fastify: FastifyInstance)
       const { excludeWorkoutId: excludeId } = req.query as any;
       const userId = req.user.sub;
 
-      // Fetch last 6 sessions of history, excluding the current workout
+      // The last 8 sessions, excluding the current workout. Eight, matching
+      // the session review's per-lift history, so the in-session suggestion
+      // and the post-session coach reason from the same window.
       const aiWhere: Record<string, any> = { userId, sets: { some: { exerciseId } } };
       if (excludeId) aiWhere.id = { not: excludeId };
 
       const workouts = await fastify.prisma.workout.findMany({
         where: aiWhere,
         orderBy: { logDate: 'desc' },
-        take: 6,
+        take: 8,
         select: {
           id: true,
           logDate: true,

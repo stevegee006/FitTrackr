@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { displayWeight as displayWeightUnits } from '@/lib/units';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { parseDateLocal } from '@/lib/utils';
@@ -101,6 +102,20 @@ export function ProgressiveOverloadPanel({
         });
       }
 
+      // Remembered on the workout so the session coach judges today against
+      // what the athlete was told to do (spec 3.8). Best effort: the sets
+      // above are what matter to the athlete right now.
+      await apiFetch(`/workouts/${workoutId}/accepted-suggestions/${exerciseId}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          strategy: s.strategy,
+          suggestion: s.suggestion,
+          targetWeightKg: s.targetWeightKg,
+          targetRepsRange: s.targetRepsRange,
+          targetSets: s.targetSets ?? null,
+        }),
+      }).catch(() => {});
+
       // The target set count outlives this session, so it goes on the
       // preference rather than into the workout.
       if (s.targetSets != null) {
@@ -127,9 +142,9 @@ export function ProgressiveOverloadPanel({
 
   function displayWeight(kg: number): string {
     if (units === 'IMPERIAL') {
-      return `${(kg * 2.20462).toFixed(1)} lbs`;
+      return `${displayWeightUnits(kg, 'IMPERIAL')} lbs`;
     }
-    return `${kg.toFixed(1)} kg`;
+    return `${displayWeightUnits(kg, 'METRIC')} kg`;
   }
 
   function formatSets(sets: HistorySet[]): string {
@@ -199,7 +214,7 @@ export function ProgressiveOverloadPanel({
   const sessions = historyData?.data ?? [];
 
   return (
-    <div className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg overflow-hidden">
+    <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden dark:border-white/10 dark:bg-white/[0.04]">
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-gray-100 dark:border-gray-800">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-sm font-semibold truncate">{exerciseName}</span>
@@ -265,10 +280,10 @@ export function ProgressiveOverloadPanel({
         {!aiResult && !aiLoading && (
           <button
             onClick={fetchAiSuggestion}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-sm font-medium transition-colors"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-indigo-500/15 text-indigo-700 hover:bg-indigo-500/25 dark:text-indigo-300 text-sm font-semibold transition-colors"
           >
             <Sparkles className="h-4 w-4" />
-            Get AI Suggestion
+            Suggest next step
           </button>
         )}
 
@@ -343,7 +358,7 @@ export function ProgressiveOverloadPanel({
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-60 ${
                     applied
                       ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
-                      : 'bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white'
+                      : 'bg-indigo-500 hover:bg-indigo-600 text-white'
                   }`}
                 >
                   {applyMutation.isPending

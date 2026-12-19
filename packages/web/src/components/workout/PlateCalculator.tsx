@@ -189,7 +189,7 @@ export function PlateCalculator({ weightKg, units, exerciseId, onApply, onClose 
     <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 p-3 mt-1">
       <div className="flex items-center justify-between mb-2">
         <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">Plate Calculator</span>
-        <button
+        <button aria-label="Close"
           type="button"
           onClick={onClose}
           className="p-0.5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { formatDuration, splitDuration } from '@/lib/utils';
-import { Card } from '@/components/ui/Card';
+import { Sheet } from '@/components/ui/Sheet';
 import { Clock } from 'lucide-react';
 
 /** Matches the server-side cap in createWorkoutSchema. */
@@ -69,8 +69,9 @@ export function DurationEditModal({ workoutId, currentMin, onClose, onSaved }: D
     (minutes.trim() === '' ? 0 : Math.round(Number(minutes)));
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 px-4">
-      <Card className="w-full max-w-sm space-y-4">
+    // A sheet, which closes on Escape — the old centred dialog ignored it.
+    <Sheet open onClose={onClose} ariaLabel="Workout duration">
+      <div className="space-y-4 pb-2">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-full bg-indigo-100 dark:bg-indigo-950/40 shrink-0">
             <Clock className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
@@ -143,7 +144,7 @@ export function DurationEditModal({ workoutId, currentMin, onClose, onSaved }: D
             {mutation.isPending ? 'Saving…' : 'Save'}
           </button>
         </div>
-      </Card>
-    </div>
+      </div>
+    </Sheet>
   );
 }

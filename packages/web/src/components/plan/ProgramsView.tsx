@@ -1,6 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { programSchedule } from '@/lib/program-schedule';
+import { useProfileDefaults, defaultDays } from '@/lib/use-profile-defaults';
+import { useUnits } from '@/lib/use-units';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
@@ -14,6 +17,7 @@ import { Sparkles, Calendar, Trash2, CheckCircle, ChevronDown, ChevronUp, Play, 
 import { todayString } from '@/lib/utils';
 import { inferExerciseDetails } from '@/lib/infer-exercise';
 import { parseProgramTarget } from '@/lib/program-target';
+import { createFromPlan, startedWorkoutUrl, type PlanStart } from '@/lib/start-workout';
 
 /** Mirrors generateProgramSchema's cap, so the limit is visible while typing. */
 const PREFERENCES_MAX = 5000;
@@ -84,6 +88,19 @@ export default function ProgramsPage() {
     preferences: '',
     preferredDays: [1, 3, 5, 6] as number[], // Mon, Wed, Fri, Sat by default
   });
+
+  // Today's "Next block" lands here with ?next=<finished program id>: open the
+  // generator straight away, prefilled from the profile. Read from location in
+  // an effect rather than useSearchParams, which would need a Suspense wall.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('next')) setShowGenerator(true);
+  }, []);
+
+  const fromProfile = useProfileDefaults(({ goal, days }) => setForm((f) => ({
+    ...f,
+    ...(goal && { primaryGoal: goal }),
+    ...(days && { workoutsPerWeek: days, preferredDays: defaultDays(days) }),
+  })));
 
   // Expanded program state: which program is expanded, which week, which day
   const [expanded, setExpanded] = useState<{
@@ -188,147 +205,13 @@ export default function ProgramsPage() {
     onError: (err: any) => setSwapError(err?.message || 'Could not change the program.'),
   });
 
+  // The plan-to-workout build lives in lib/start-workout so the Today screen
+  // and the Start sheet run exactly the same code.
+  const { units } = useUnits();
   const startWorkoutMutation = useMutation({
-    mutationFn: async ({
-      workoutType,
-      logDate,
-      exercises,
-      programId,
-      programWeek,
-      programDay,
-      loadMultiplier,
-    }: {
-      workoutType: WorkoutType;
-      logDate: string;
-      programId?: string;
-      programWeek?: number;
-      programDay?: number;
-      /** This week's load scaling, e.g. 0.875 on a deload. */
-      loadMultiplier?: number;
-      exercises: Array<{
-        name: string;
-        sets: number;
-        reps: string | number;
-        rpe?: number;
-        // Present in ProgramData and rendered by this very page, but missing
-        // from this local copy of the shape — which is why the program's
-        // coaching notes were silently dropped on the way to the workout.
-        notes?: string;
-        primaryMuscle?: string;
-        equipment?: string;
-        category?: string;
-      }>;
-    }) => {
-      const res = await apiFetch<{ data: { id: string } }>('/workouts', {
-        method: 'POST',
-        body: JSON.stringify({
-          logDate, workoutType, name: WORKOUT_TYPE_LABELS[workoutType],
-          programId, programWeek, programDay,
-        }),
-      });
-      const workoutId = res.data.id;
-      // Collected as exercises are matched, then written once at the end:
-      // the ids are not known until the search/create loop has run.
-      const exerciseNotes: Record<string, string> = {};
-
-      for (const ex of exercises) {
-        try {
-          const searchRes = await apiFetch<{ data: Exercise[] }>(
-            `/exercises?search=${encodeURIComponent(ex.name)}&limit=5`,
-          );
-          let match: Exercise | undefined = searchRes.data[0];
-
-          // If nothing found, auto-create the exercise so it always gets added
-          if (!match) {
-            // Prefer AI-provided fields; fall back to inference for older programs
-            const inferred = inferExerciseDetails(ex.name, workoutType);
-            const created = await apiFetch<{ data: Exercise }>('/exercises', {
-              method: 'POST',
-              body: JSON.stringify({
-                name: ex.name,
-                secondaryMuscles: [],
-                primaryMuscle: ex.primaryMuscle ?? inferred.primaryMuscle,
-                equipment: ex.equipment ?? inferred.equipment,
-                category: ex.category ?? inferred.category,
-              }),
-            });
-            match = created.data;
-          }
-
-          // The program's coaching note for this exercise. Kept with the
-          // workout rather than the exercise preference, because it describes
-          // this session — "build to 30-35 min by Week 5" goes stale.
-          if (typeof ex.notes === 'string' && ex.notes.trim()) {
-            exerciseNotes[match.id] = ex.notes.trim().slice(0, 1000);
-          }
-
-          // The target may be reps ("8-12"), time ("20 min") or distance
-          // ("250 m"). It used to be parseInt'd into reps regardless, which is
-          // how a 20-minute run arrived as 20 reps.
-          const target = parseProgramTarget(ex.reps);
-
-          // DELIBERATELY writes no exercise preference.
-          //
-          // Starting a program day used to PATCH the exercise's rep range and
-          // target sets, which are GLOBAL and the athlete's own setting — so a
-          // generated program silently rewrote them for every future session,
-          // and a target the parser could not read left a meaningless "0-0
-          // reps" chip behind.
-          //
-          // The program's plan belongs on this workout's sets, which is where
-          // it is written below. A preference is a standing choice and is not
-          // the AI's to change.
-
-          // Fetch last working weight for progressive overload
-          let weightKg: number | null = null;
-          try {
-            const lastSet = await apiFetch<{ data: { weightKg: number | null; reps: number | null } | null }>(
-              `/exercises/${match.id}/last-set`,
-            );
-            weightKg = lastSet.data?.weightKg ?? null;
-          } catch { /* no history — leave null */ }
-
-          // A deload that cut sets and reps but left the bar loaded the same
-          // is not a deload. The program template carries no weights, so this
-          // is the only place the week's intent can reach the load.
-          if (weightKg != null && loadMultiplier != null && loadMultiplier !== 1) {
-            // To the nearest 0.25 kg — a plate-math number, not 72.1875.
-            weightKg = Math.max(0, Math.round(weightKg * loadMultiplier * 4) / 4);
-          }
-
-          for (let i = 0; i < ex.sets; i++) {
-            await apiFetch(`/workouts/${workoutId}/sets`, {
-              method: 'POST',
-              body: JSON.stringify({
-                exerciseId: match.id,
-                setNumber: i + 1,
-                // Exactly one of these is non-null, from the parsed unit.
-                reps: target.reps,
-                durationSec: target.durationSec,
-                distanceM: target.distanceM,
-                weightKg,
-                rpe: ex.rpe ?? null,
-                isWarmup: false,
-              }),
-            });
-          }
-        } catch { /* skip exercises that can't be found */ }
-      }
-
-      // One write at the end rather than per exercise. Failing here must not
-      // lose the workout that was just built — the notes are guidance, and the
-      // session is the thing.
-      if (Object.keys(exerciseNotes).length > 0) {
-        await apiFetch(`/workouts/${workoutId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ exerciseNotes }),
-        }).catch(() => {});
-      }
-
-      return res;
-    },
-    onSuccess: (res) => {
-      window.location.href = `/workouts/${res.data.id}`;
+    mutationFn: (plan: PlanStart) => createFromPlan({ ...plan, units }),
+    onSuccess: (id) => {
+      window.location.href = startedWorkoutUrl(id);
     },
   });
 
@@ -342,21 +225,31 @@ export default function ProgramsPage() {
     }
   }
 
+  /**
+   * The week to open on: this calendar week while the block is running, the
+   * last week once it has finished. It always opened on week 1, so an athlete
+   * in week 6 paged five times to find today.
+   */
+  function homeWeekIdx(programId: string): number {
+    const prog = programs.find((x) => x.id === programId);
+    if (!prog) return 0;
+    const sched = programSchedule(prog);
+    const n = (prog.programData as ProgramData).weeks?.length ?? 1;
+    return Math.min(n - 1, Math.max(0, sched.currentWeek - 1));
+  }
+
   function toggleProgram(programId: string) {
     if (expanded?.programId === programId) {
       setExpanded(null);
     } else {
-      setExpanded({ programId, weekIdx: 0, dayOfWeek: null });
+      setExpanded({ programId, weekIdx: homeWeekIdx(programId), dayOfWeek: null });
     }
   }
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Programs</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">AI-generated training programs</p>
-        </div>
+        <p className="text-sm text-gray-500 dark:text-gray-400">Your training blocks</p>
         {/* Tutorial target: the form it opens is rendered only after this is
             clicked, so a tour pointing at the form had nothing to highlight. */}
         <Button onClick={() => setShowGenerator(true)} className="gap-1.5" data-tutorial="program-generator">
@@ -368,6 +261,12 @@ export default function ProgramsPage() {
       {showGenerator && (
         <Card className="space-y-4">
           <h2 className="font-semibold">Generate New Program</h2>
+          {(fromProfile.goal || fromProfile.days) && (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Goal and days come from your profile.{' '}
+              <Link href="/profile" className="font-semibold text-indigo-600 dark:text-indigo-300">Edit</Link>
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-medium text-gray-600 dark:text-gray-400 block mb-1">Goal</label>
@@ -496,7 +395,8 @@ export default function ProgramsPage() {
           {programs.map((p) => {
             const pd = p.programData as ProgramData;
             const isExpanded = expanded?.programId === p.id;
-            const weekIdx = expanded?.programId === p.id ? expanded.weekIdx : 0;
+            const sched = programSchedule(p);
+            const weekIdx = expanded?.programId === p.id ? expanded.weekIdx : homeWeekIdx(p.id);
             const currentWeek = pd.weeks?.[weekIdx];
             const selectedDayOfWeek = expanded?.programId === p.id ? expanded.dayOfWeek : null;
             const selectedDay = selectedDayOfWeek != null
@@ -510,13 +410,23 @@ export default function ProgramsPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="font-semibold text-sm">{p.name}</p>
-                      {p.isActive && (
-                        <span className="inline-flex items-center gap-1 text-[10px] text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 border border-indigo-200 dark:border-indigo-800/40 px-1.5 py-0.5 rounded-full font-medium">
-                          <CheckCircle className="h-2.5 w-2.5" /> Active
+                      {/* Status from the calendar, not the flag: an 8-week
+                          block still read "Active" a month after it ended. */}
+                      {p.isActive && sched.status === 'completed' ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-done bg-emerald-500/15 px-1.5 py-0.5 rounded-full font-semibold">
+                          <CheckCircle className="h-2.5 w-2.5" /> Complete
                         </span>
-                      )}
+                      ) : p.isActive && sched.status === 'upcoming' ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-gray-600 dark:text-gray-300 bg-gray-500/15 px-1.5 py-0.5 rounded-full font-semibold">
+                          Starts soon
+                        </span>
+                      ) : p.isActive ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-indigo-700 dark:text-indigo-300 bg-indigo-500/15 px-1.5 py-0.5 rounded-full font-semibold">
+                          <CheckCircle className="h-2.5 w-2.5" /> Week {sched.currentWeek} of {p.durationWeeks}
+                        </span>
+                      ) : null}
                     </div>
-                    <p className="text-xs text-gray-500 mt-0.5">{p.durationWeeks} weeks · {p.aiModel}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">{p.durationWeeks} weeks</p>
                   </div>
                   <Link
                     href={`/programs/${p.id}/summary`}
@@ -534,7 +444,7 @@ export default function ProgramsPage() {
                   >
                     {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                   </button>
-                  <button
+                  <button aria-label="Delete"
                     type="button"
                     onClick={() => { if (confirm('Delete this program?')) deleteMutation.mutate(p.id); }}
                     className="p-1.5 text-gray-400 hover:text-red-500 transition-colors"
@@ -694,7 +604,7 @@ export default function ProgramsPage() {
                           key={i}
                           type="button"
                           onClick={() => {
-                            if (!isExpanded) setExpanded({ programId: p.id, weekIdx: 0, dayOfWeek: dayData ? dayNum : null });
+                            if (!isExpanded) setExpanded({ programId: p.id, weekIdx, dayOfWeek: dayData ? dayNum : null });
                             else if (dayData) toggleDay(p.id, weekIdx, dayNum);
                           }}
                           disabled={!dayData}

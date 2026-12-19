@@ -11,7 +11,16 @@ import {
 import * as workoutService from '../../services/workout.service.js';
 import { getWeeklyRecap } from '../../services/weekly-recap.service.js';
 import { aiChatCompletion, aiVisionCompletion } from '../../services/ai-provider.service.js';
-import { ValidationError } from '../../utils/errors.js';
+import { ValidationError, NotFoundError } from '../../utils/errors.js';
+import { z } from 'zod';
+
+const acceptedSuggestionSchema = z.object({
+  strategy: z.enum(['increase_weight', 'increase_reps', 'increase_sets', 'maintain', 'deload']),
+  suggestion: z.string().max(2000),
+  targetWeightKg: z.number().nonnegative().max(2000).nullable(),
+  targetRepsRange: z.string().max(20).nullable(),
+  targetSets: z.number().int().positive().max(20).nullable().optional(),
+});
 
 const WORKOUT_AI_SYSTEM = `You are an expert personal trainer. Generate or parse a single workout session.
 
@@ -286,6 +295,26 @@ export default async function workoutRoutes(fastify: FastifyInstance) {
         fastify, req.user.sub, id, exerciseId, body.exerciseId,
       );
       return reply.send({ data });
+    },
+  });
+
+  // PUT /workouts/:id/accepted-suggestions/:exerciseId — remember the
+  // overload suggestion the athlete applied, so the session review can read
+  // it (migration 0015). Last one wins per exercise.
+  fastify.put('/workouts/:id/accepted-suggestions/:exerciseId', {
+    preHandler: [fastify.authenticate],
+    handler: async (req) => {
+      const { id, exerciseId } = req.params as { id: string; exerciseId: string };
+      const body = acceptedSuggestionSchema.parse(req.body);
+      const workout = await fastify.prisma.workout.findFirst({
+        where: { id, userId: req.user.sub },
+        select: { acceptedSuggestions: true },
+      });
+      if (!workout) throw new NotFoundError('Workout');
+      const prev = (workout.acceptedSuggestions ?? {}) as Record<string, object>;
+      const next = { ...prev, [exerciseId]: { ...body, acceptedAt: new Date().toISOString() } };
+      await fastify.prisma.workout.update({ where: { id }, data: { acceptedSuggestions: next as object } });
+      return { data: next };
     },
   });
 

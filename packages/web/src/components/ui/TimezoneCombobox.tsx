@@ -50,7 +50,7 @@ export function TimezoneCombobox({ value, onChange }: TimezoneComboboxProps) {
         onFocus={() => setOpen(true)}
         className={cn(
           'block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm',
-          'placeholder:text-gray-400 focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500',
+          'placeholder:text-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500',
           'dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100 dark:placeholder:text-gray-500',
         )}
       />
@@ -78,9 +78,9 @@ export function TimezoneCombobox({ value, onChange }: TimezoneComboboxProps) {
                 }}
                 className={cn(
                   'block w-full px-3 py-2 text-left text-sm transition-colors',
-                  'hover:bg-emerald-50 dark:hover:bg-gray-700',
+                  'hover:bg-indigo-50 dark:hover:bg-white/5',
                   value === tz &&
-                    'bg-emerald-50 font-medium text-emerald-700 dark:bg-gray-700 dark:text-emerald-400',
+                    'bg-indigo-50 font-medium text-indigo-700 dark:bg-white/10 dark:text-indigo-300',
                 )}
               >
                 {formatTimezoneLabel(tz)}

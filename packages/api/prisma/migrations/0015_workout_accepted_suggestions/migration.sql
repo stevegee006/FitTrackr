@@ -1,0 +1,12 @@
+-- The progressive-overload suggestions the athlete ACCEPTED in this session,
+-- keyed by exercise id: { "<exerciseId>": { strategy, suggestion,
+-- targetWeightKg, targetRepsRange, targetSets, acceptedAt } }.
+--
+-- Stored so the post-session coach can read them. The two used to be blind to
+-- each other: mid-session the suggestion said "return to 185 lb for 6-8", and
+-- minutes later the session review said "restore 4 x 6 at 225" — two coaches
+-- contradicting each other about the same lift, because the second never knew
+-- what the first had told the athlete to do.
+--
+-- NULL means none accepted, which is every existing row.
+ALTER TABLE "workouts" ADD COLUMN "accepted_suggestions" JSONB;

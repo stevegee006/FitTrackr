@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { MathInput } from '@/components/ui/MathInput';
 import { PlateCalculator } from '@/components/workout/PlateCalculator';
+import { Sheet } from '@/components/ui/Sheet';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import type { Workout, WorkoutSet } from '@fittrackr/shared';
@@ -31,6 +32,11 @@ interface SetRowProps {
   isCardio?: boolean;
   /** Show a short-distance field beside weight — a sled, a carry. */
   tracksDistance?: boolean;
+  /**
+   * Barbell lifts get the plate calculator. It used to sit on every set of
+   * every exercise — an unlabelled icon on a dumbbell curl.
+   */
+  isBarbell?: boolean;
 }
 
 const cardioInputCls =
@@ -65,7 +71,7 @@ export function SetRowHeader({ units, isCardio, tracksDistance }: { units: 'METR
         </>
       ) : (
         <>
-          <span className={`flex-1 min-w-0 ${cls}`}>{isImperial ? 'Lbs' : 'Kg'}</span>
+          <span className={`min-w-0 ${cls}`} style={{ flex: '1.5 1 0%' }}>{isImperial ? 'Lbs' : 'Kg'}</span>
           {/* the plate-calculator button: p-1 + a 14px icon = 22px. Inline
               style, not an arbitrary class — a w-[22px] that fails to generate
               collapses to 0 and silently breaks the alignment. */}
@@ -79,7 +85,7 @@ export function SetRowHeader({ units, isCardio, tracksDistance }: { units: 'METR
         </>
       )}
 
-      {!isCardio && <span className={`flex-1 min-w-0 ${cls}`}>RPE</span>}
+      {!isCardio && <span className={`min-w-0 ${cls}`} style={{ flex: '0.8 1 0%' }}>RPE</span>}
       {/* completion checkbox (w-7) and the trailing delete button (22px) */}
       <span className="w-7 shrink-0" />
       <span className="ml-auto shrink-0" style={{ width: 22 }} />
@@ -87,7 +93,7 @@ export function SetRowHeader({ units, isCardio, tracksDistance }: { units: 'METR
   );
 }
 
-export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged, isCardio, tracksDistance }: SetRowProps) {
+export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged, isCardio, tracksDistance, isBarbell }: SetRowProps) {
   const queryClient = useQueryClient();
   const isImperial = units === 'IMPERIAL';
 
@@ -390,16 +396,23 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
   }
 
   return (
-    <div className={`flex flex-col transition-opacity ${set.isWarmup ? 'opacity-50' : set.isCompleted ? 'opacity-70' : ''}`}>
+    // A completed set takes a soft success tint rather than fading out — a
+    // faded row read as disabled, and the numbers you just lifted are the
+    // ones worth seeing.
+    <div className={`-mx-1.5 flex flex-col rounded-xl px-1.5 transition-colors duration-300 ${set.isCompleted && !set.isWarmup ? 'bg-emerald-500/10 dark:bg-emerald-400/[0.08]' : ''}`}>
       <div className="flex items-center gap-2 py-1.5">
+        {/* The warm-up toggle, made visible. It was the set NUMBER, a hidden
+            button nobody found. Now a chip that reads W or the number, with a
+            label saying what tapping it does. */}
         <button
           type="button"
           onClick={() => updateMutation.mutate({ isWarmup: !set.isWarmup })}
-          title={set.isWarmup ? 'Mark as working set' : 'Mark as warmup'}
-          className={`w-6 text-center text-xs font-semibold shrink-0 transition-colors rounded ${
+          aria-label={set.isWarmup ? 'Warm-up set — tap to make it a working set' : `Set ${setIndex} — tap to mark as warm-up`}
+          title={set.isWarmup ? 'Warm-up · tap for working set' : 'Tap to mark as warm-up'}
+          className={`h-6 w-6 shrink-0 rounded-md text-center text-xs font-bold transition-colors ${
             set.isWarmup
-              ? 'text-amber-500 dark:text-amber-400 hover:text-amber-700'
-              : 'text-gray-500 hover:text-amber-500'
+              ? 'bg-amber-400/20 text-amber-600 dark:text-warmup'
+              : 'bg-gray-100 text-gray-500 hover:bg-amber-400/20 hover:text-amber-600 dark:bg-white/[0.06] dark:text-gray-400'
           }`}
         >
           {set.isWarmup ? 'W' : setIndex}
@@ -446,7 +459,7 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
                 applies its className to the input, which already carries
                 w-full — and cn() is clsx with no tailwind-merge, so a w-20
                 here was silently dead. Size the wrapper instead. */}
-            <div className="flex-1 min-w-0">
+            <div className="min-w-0" style={{ flex: '1.5 1 0%' }}>
               <MathInput
                 className="text-center text-sm"
                 placeholder={isImperial ? 'lbs' : 'kg'}
@@ -456,13 +469,20 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
                 hideOps={true}
               />
             </div>
-            <button
-              type="button"
-              onClick={() => setShowCalc((v) => !v)}
-              className="p-1 text-gray-400 hover:text-indigo-500 transition-colors shrink-0"
-            >
-              <Calculator className="h-3.5 w-3.5" />
-            </button>
+            {isBarbell ? (
+              <button
+                type="button"
+                onClick={() => setShowCalc(true)}
+                aria-label="Plate calculator"
+                title="Plate calculator"
+                className="p-1 text-gray-400 hover:text-indigo-500 transition-colors shrink-0"
+              >
+                <Calculator className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              // Holds the column so the header still lines up.
+              <span className="shrink-0" style={{ width: 22 }} aria-hidden />
+            )}
             <div className="flex-1 min-w-0">
               <MathInput
                 className="text-center text-sm"
@@ -491,7 +511,7 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
         {/* No RPE for cardio: time, distance and RPE together squeezed every
             field down on a phone, and RPE means little for a steady walk. */}
         {!isCardio && (
-          <div className="flex-1 min-w-0">
+          <div className="min-w-0" style={{ flex: '0.8 1 0%' }}>
             <MathInput
               className="text-center text-sm"
               placeholder="RPE"
@@ -506,11 +526,13 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
         <button
           type="button"
           onClick={handleToggleComplete}
+          aria-pressed={set.isCompleted}
+          aria-label={set.isCompleted ? 'Mark set incomplete' : 'Complete set'}
           title={set.isCompleted ? 'Mark incomplete' : 'Complete set'}
-          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border-2 transition-all ${
+          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border-2 transition-colors ${
             set.isCompleted
-              ? 'bg-emerald-500 border-emerald-500 text-white'
-              : 'border-gray-300 dark:border-gray-600 text-transparent hover:border-emerald-400'
+              ? 'ft-pop bg-emerald-500 border-emerald-500 text-white dark:bg-emerald-400 dark:border-emerald-400 dark:text-gray-950'
+              : 'border-gray-300 dark:border-white/20 text-transparent hover:border-emerald-400'
           }`}
         >
           <Check className="h-3.5 w-3.5" />
@@ -519,6 +541,8 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
         <button
           type="button"
           onClick={() => deleteMutation.mutate()}
+          aria-label="Delete set"
+          title="Delete set"
           className="ml-auto p-1 text-gray-400 hover:text-red-500 transition-colors shrink-0"
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -529,7 +553,9 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
         <p className="pl-8 pb-1 text-[11px] text-red-500">{saveError}</p>
       )}
 
-      {!isCardio && showCalc && (
+      {/* A sheet, not an inline panel that shoved the rows below it down. */}
+      <Sheet open={!isCardio && showCalc} onClose={() => setShowCalc(false)} title="Plate calculator">
+        {showCalc && (
         <PlateCalculator
           weightKg={set.weightKg}
           units={units}
@@ -544,7 +570,8 @@ export function SetRow({ set, workoutId, setIndex, units, onDeleted, onSetLogged
             setShowCalc(false);
           }}
         />
-      )}
+        )}
+      </Sheet>
     </div>
   );
 }
