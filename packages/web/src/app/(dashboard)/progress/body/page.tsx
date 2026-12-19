@@ -1,5 +1,6 @@
 import OverviewView from '@/components/progress/OverviewView';
 import { MeasurementsTab } from '@/components/progress/Measurements';
+import { QuickWeightLog } from '@/components/progress/QuickWeightLog';
 
 /**
  * Body: the trend and the log, together. Trends > Body used to say "No data"
@@ -8,6 +9,7 @@ import { MeasurementsTab } from '@/components/progress/Measurements';
 export default function ProgressBodyPage() {
   return (
     <div className="space-y-6">
+      <QuickWeightLog />
       <OverviewView view="measurements" />
       <MeasurementsTab />
     </div>

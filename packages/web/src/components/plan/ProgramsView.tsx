@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { programSchedule } from '@/lib/program-schedule';
+import { useProfileDefaults, defaultDays } from '@/lib/use-profile-defaults';
 import { useUnits } from '@/lib/use-units';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -86,6 +88,19 @@ export default function ProgramsPage() {
     preferences: '',
     preferredDays: [1, 3, 5, 6] as number[], // Mon, Wed, Fri, Sat by default
   });
+
+  // Today's "Next block" lands here with ?next=<finished program id>: open the
+  // generator straight away, prefilled from the profile. Read from location in
+  // an effect rather than useSearchParams, which would need a Suspense wall.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('next')) setShowGenerator(true);
+  }, []);
+
+  const fromProfile = useProfileDefaults(({ goal, days }) => setForm((f) => ({
+    ...f,
+    ...(goal && { primaryGoal: goal }),
+    ...(days && { workoutsPerWeek: days, preferredDays: defaultDays(days) }),
+  })));
 
   // Expanded program state: which program is expanded, which week, which day
   const [expanded, setExpanded] = useState<{
@@ -210,11 +225,24 @@ export default function ProgramsPage() {
     }
   }
 
+  /**
+   * The week to open on: this calendar week while the block is running, the
+   * last week once it has finished. It always opened on week 1, so an athlete
+   * in week 6 paged five times to find today.
+   */
+  function homeWeekIdx(programId: string): number {
+    const prog = programs.find((x) => x.id === programId);
+    if (!prog) return 0;
+    const sched = programSchedule(prog);
+    const n = (prog.programData as ProgramData).weeks?.length ?? 1;
+    return Math.min(n - 1, Math.max(0, sched.currentWeek - 1));
+  }
+
   function toggleProgram(programId: string) {
     if (expanded?.programId === programId) {
       setExpanded(null);
     } else {
-      setExpanded({ programId, weekIdx: 0, dayOfWeek: null });
+      setExpanded({ programId, weekIdx: homeWeekIdx(programId), dayOfWeek: null });
     }
   }
 
@@ -233,6 +261,12 @@ export default function ProgramsPage() {
       {showGenerator && (
         <Card className="space-y-4">
           <h2 className="font-semibold">Generate New Program</h2>
+          {(fromProfile.goal || fromProfile.days) && (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Goal and days come from your profile.{' '}
+              <Link href="/profile" className="font-semibold text-indigo-600 dark:text-indigo-300">Edit</Link>
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-medium text-gray-600 dark:text-gray-400 block mb-1">Goal</label>
@@ -361,7 +395,8 @@ export default function ProgramsPage() {
           {programs.map((p) => {
             const pd = p.programData as ProgramData;
             const isExpanded = expanded?.programId === p.id;
-            const weekIdx = expanded?.programId === p.id ? expanded.weekIdx : 0;
+            const sched = programSchedule(p);
+            const weekIdx = expanded?.programId === p.id ? expanded.weekIdx : homeWeekIdx(p.id);
             const currentWeek = pd.weeks?.[weekIdx];
             const selectedDayOfWeek = expanded?.programId === p.id ? expanded.dayOfWeek : null;
             const selectedDay = selectedDayOfWeek != null
@@ -375,13 +410,23 @@ export default function ProgramsPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className="font-semibold text-sm">{p.name}</p>
-                      {p.isActive && (
-                        <span className="inline-flex items-center gap-1 text-[10px] text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-900/40 border border-indigo-200 dark:border-indigo-800/40 px-1.5 py-0.5 rounded-full font-medium">
-                          <CheckCircle className="h-2.5 w-2.5" /> Active
+                      {/* Status from the calendar, not the flag: an 8-week
+                          block still read "Active" a month after it ended. */}
+                      {p.isActive && sched.status === 'completed' ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 dark:text-done bg-emerald-500/15 px-1.5 py-0.5 rounded-full font-semibold">
+                          <CheckCircle className="h-2.5 w-2.5" /> Complete
                         </span>
-                      )}
+                      ) : p.isActive && sched.status === 'upcoming' ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-gray-600 dark:text-gray-300 bg-gray-500/15 px-1.5 py-0.5 rounded-full font-semibold">
+                          Starts soon
+                        </span>
+                      ) : p.isActive ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-indigo-700 dark:text-indigo-300 bg-indigo-500/15 px-1.5 py-0.5 rounded-full font-semibold">
+                          <CheckCircle className="h-2.5 w-2.5" /> Week {sched.currentWeek} of {p.durationWeeks}
+                        </span>
+                      ) : null}
                     </div>
-                    <p className="text-xs text-gray-500 mt-0.5">{p.durationWeeks} weeks · {p.aiModel}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">{p.durationWeeks} weeks</p>
                   </div>
                   <Link
                     href={`/programs/${p.id}/summary`}
@@ -559,7 +604,7 @@ export default function ProgramsPage() {
                           key={i}
                           type="button"
                           onClick={() => {
-                            if (!isExpanded) setExpanded({ programId: p.id, weekIdx: 0, dayOfWeek: dayData ? dayNum : null });
+                            if (!isExpanded) setExpanded({ programId: p.id, weekIdx, dayOfWeek: dayData ? dayNum : null });
                             else if (dayData) toggleDay(p.id, weekIdx, dayNum);
                           }}
                           disabled={!dayData}

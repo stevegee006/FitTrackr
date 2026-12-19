@@ -77,11 +77,11 @@ export default function CoachPage() {
           type="button"
           onClick={() => { reviewMode.current = 'refresh'; refetch(); }}
           disabled={isFetching}
-          className="shrink-0 p-2 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-40"
-          title="Run again"
-          aria-label="Run the review again"
+          className="glass shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+          aria-label="Refresh the review"
         >
-          <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} aria-hidden />
+          Refresh
         </button>
       )}
     </div>

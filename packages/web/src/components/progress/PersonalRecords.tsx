@@ -1,11 +1,12 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
-import { Search, Trophy, X } from 'lucide-react';
+import { Search, Trophy, X, ChevronRight } from 'lucide-react';
 
 // Conversion helpers
 const LB_PER_KG = 2.20462;
@@ -152,7 +153,11 @@ export function PersonalRecordsTab({ isImperial }: { isImperial: boolean }) {
 
       {groups.map((g) => (
         <Card key={g.name} className="space-y-2">
-          <p className="font-semibold truncate">{g.name}</p>
+          {/* Into the exercise's own page: history, trend, every session. */}
+          <Link href={`/exercises/${g.rows[0].exerciseId}`} className="flex items-center gap-1 font-semibold">
+            <span className="truncate">{g.name}</span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-gray-400" aria-hidden />
+          </Link>
           <div className="space-y-1">
             {g.rows
               .slice()

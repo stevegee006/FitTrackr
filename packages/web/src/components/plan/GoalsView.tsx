@@ -1,6 +1,8 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
+import { useProfileDefaults } from '@/lib/use-profile-defaults';
 import { useState } from 'react';
 import { apiFetch } from '@/lib/api-client';
 import { Card } from '@/components/ui/Card';
@@ -18,6 +20,12 @@ export default function TrainingGoalsPage() {
     weeklyFrequency: 4,
     experienceLevel: 'INTERMEDIATE',
   });
+
+  const fromProfile = useProfileDefaults(({ goal, days }) => setForm((f) => ({
+    ...f,
+    ...(goal && { primaryGoal: goal }),
+    ...(days && { weeklyFrequency: days }),
+  })));
 
   const { data, isLoading } = useQuery({
     queryKey: ['training-goals'],
